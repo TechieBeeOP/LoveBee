@@ -1,49 +1,67 @@
-# Welcome to your Lovable project
+<p align="center">
+  <img src="logo.jpg" alt="BeeLoop Logo" width="280"/>
+</p>
 
-This project was built with [Lovable](https://lovable.dev).
+<h1 align="center">BeeLoop</h1>
 
-## Build with Lovable
+<p align="center">
+  <strong>Offline Music. Liquid Glass Precision.</strong>
+</p>
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+<p align="center">
+  An offline music player crafted with Material UI 3 and iOS 26 Liquid Glass aesthetics—built with TypeScript, CSS, and Next.js alongside Android release packaging.
+</p>
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+<p align="center">
+  <img src="https://img.shields.io/badge/Language-TypeScript-3178C6?style=flat-square&logo=typescript"/>
+  <img src="https://img.shields.io/badge/Framework-Next.js-000000?style=flat-square&logo=nextdotjs"/>
+  <img src="https://img.shields.io/badge/Styling-CSS%20%2B%20Liquid%20Glass-1572B6?style=flat-square&logo=css3"/>
+  <img src="https://img.shields.io/badge/UI-Material%203%20%2B%20Glass-blue?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Releases-Android%20APK-green?style=flat-square&logo=android"/>
+</p>
 
-## Development
+---
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## ✨ Features
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+- 🫧 **iOS 26 Liquid Glass Theme:** Translucent surfaces, refractive highlights, and layered blur depth across cards, sheets, and controls (including Aurora Night theme styles).
+- 🎨 **Material UI 3 Harmony:** Expressive components, dynamic color tokens, and synchronized day/dark theming.
+- 🎵 **Pure Offline Playback:** Instant local audio handling, looping, queue management, and zero-dependency listening.
+- 📂 **Modular Architecture:** Organized across `app/`, `components/`, and `lib/` with `next.config.mjs` and `pnpm`.
+- 🎛️ **Now Playing & Mini-Player:** Floating glass controls, smooth scrubbing, and artwork-driven accents.
+- 🌙 **Dark-First Polish:** Crisp contrast, subtle gradients, and distraction-free night listening.
 
-## Built with
+---
 
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+## 📸 Screenshots
 
-## BeeMusic: building an Android APK with Capacitor
+<p align="center">
+  <img src="screenshot.png" alt="BeeLoop App Screenshot" width="100%"/>
+</p>
 
-BeeMusic is a web app that stores songs in the browser (IndexedDB). To wrap it for Android:
+---
 
-1. Export the project to your computer and install Node.js, Android Studio and a JDK.
-2. `npm install`
-3. `npm install @capacitor/core @capacitor/android && npm install -D @capacitor/cli`
-4. `npx cap init BeeMusic com.example.beemusic --web-dir dist`
-5. Build the web app into static files in `dist/` (`npm run build`). This project renders on a
-   server by default, so the build must be switched to static/prerendered output first.
-6. `npx cap add android`
-7. `npx cap sync android`
-8. `npx cap open android`, then in Android Studio: Build > Build APK(s).
-9. After each web change: `npm run build && npx cap sync android`.
+## 🚀 Installation
 
-Native plugins are needed for things a browser cannot do:
+1. Visit the [Releases](https://github.com/TechieBeeOP/BeeLoop/releases) page.
+2. Download the latest available package (e.g., **BeeLoop v1.1.35** APK/release asset).
+3. Install it on your device (allow installation from unknown sources on Android if prompted).
+4. Grant local media/audio access and open **BeeLoop**.
 
-- Automatic scan of music files on the phone (for example `@capacitor/filesystem` plus a media-store plugin and storage permissions). Today songs are added through the file picker.
-- Background and lock-screen playback (a foreground-service / media-session plugin such as `@capgo/capacitor-media-session` or a native audio plugin).
+---
+
+## 🛠️ Build from Source
+
+### Requirements
+
+- Node.js (LTS) & `pnpm`
+- Git
+- Android build tools / GitHub Actions workflow (if building packaged Android releases)
+
+### Steps
+
+**1. Clone the repository**
+
+```bash
+git clone [https://github.com/TechieBeeOP/BeeLoop.git](https://github.com/TechieBeeOP/BeeLoop.git)
+cd BeeLoop
