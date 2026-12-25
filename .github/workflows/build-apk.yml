@@ -50,6 +50,10 @@ jobs:
           import android.os.Build;
           import android.provider.MediaStore;
           import android.app.Activity;
+          import android.graphics.Color;
+          import android.view.Window;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
           import android.speech.RecognizerIntent;
           import java.util.ArrayList;
 
@@ -75,6 +79,28 @@ jobs:
 
               private String alias() {
                   return Build.VERSION.SDK_INT >= 33 ? "audio" : "storage";
+              }
+
+              @PluginMethod
+              public void setSystemBars(PluginCall call) {
+                  String color = call.getString("color", "#F6F4EA");
+                  boolean darkIcons = Boolean.TRUE.equals(call.getBoolean("darkIcons", true));
+                  Activity act = getActivity();
+                  if (act == null) { call.resolve(); return; }
+                  act.runOnUiThread(() -> {
+                      try {
+                          Window w = act.getWindow();
+                          int c = Color.parseColor(color);
+                          WindowCompat.setDecorFitsSystemWindows(w, true);
+                          w.setStatusBarColor(c);
+                          w.setNavigationBarColor(c);
+                          WindowInsetsControllerCompat ctl =
+                              WindowCompat.getInsetsController(w, w.getDecorView());
+                          ctl.setAppearanceLightStatusBars(darkIcons);
+                          ctl.setAppearanceLightNavigationBars(darkIcons);
+                      } catch (Exception ignored) {}
+                  });
+                  call.resolve();
               }
 
               @PluginMethod
@@ -106,7 +132,8 @@ jobs:
                       MediaStore.Audio.Media.DURATION,
                       MediaStore.Audio.Media.DATE_ADDED,
                       MediaStore.Audio.Media.BUCKET_DISPLAY_NAME,
-                      MediaStore.Audio.Media.ALBUM_ID
+                      MediaStore.Audio.Media.ALBUM_ID,
+                      MediaStore.Audio.Media.DATA
                   };
                   String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0";
                   String sort = MediaStore.Audio.Media.TITLE + " ASC";
@@ -121,6 +148,7 @@ jobs:
                           int addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED);
                           int bucketCol = cursor.getColumnIndex(MediaStore.Audio.Media.BUCKET_DISPLAY_NAME);
                           int albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID);
+                          int dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA);
                           while (cursor.moveToNext()) {
                               long id = cursor.getLong(idCol);
                               Uri uri = ContentUris.withAppendedId(collection, id);
@@ -144,6 +172,7 @@ jobs:
                               s.put("folder", bucketCol >= 0 && cursor.getString(bucketCol) != null
                                       ? cursor.getString(bucketCol) : "Device Music");
                               s.put("uri", uri.toString());
+                              s.put("path", dataCol >= 0 && cursor.getString(dataCol) != null ? cursor.getString(dataCol) : "");
                               long albumId = albumIdCol >= 0 ? cursor.getLong(albumIdCol) : 0;
                               s.put("coverUri", albumId > 0 ? "content://media/external/audio/albumart/" + albumId : "");
                               songs.put(s);
@@ -193,6 +222,39 @@ jobs:
                       case AudioDeviceInfo.TYPE_HDMI: return "HDMI";
                       default: return "Audio output";
                   }
+              }
+              /** Resolve content:// URI to a readable file path for WebView
+               *  _capacitor_file_ playback; cache-copy when DATA is missing. */
+              @PluginMethod
+              public void resolvePath(PluginCall call) {
+                  try {
+                      String uriStr = call.getString("uri", "");
+                      Uri uri = Uri.parse(uriStr);
+                      String path = null;
+                      try (Cursor c = getContext().getContentResolver().query(uri,
+                              new String[]{ MediaStore.Audio.Media.DATA }, null, null, null)) {
+                          if (c != null && c.moveToFirst()) path = c.getString(0);
+                      } catch (Exception ignored) {}
+                      if (path == null || !new java.io.File(path).canRead()) {
+                          java.io.File dir = new java.io.File(getContext().getCacheDir(), "lovebee-audio");
+                          if (!dir.exists()) dir.mkdirs();
+                          String name = uri.getLastPathSegment();
+                          if (name == null || name.isEmpty()) name = String.valueOf(System.currentTimeMillis());
+                          java.io.File out = new java.io.File(dir, name.replaceAll("[^A-Za-z0-9._-]", "_"));
+                          if (!out.exists() || out.length() == 0) {
+                              try (java.io.InputStream in = getContext().getContentResolver().openInputStream(uri);
+                                   java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                                  if (in == null) throw new java.io.IOException("Cannot open " + uriStr);
+                                  byte[] buf = new byte[65536]; int n;
+                                  while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                              }
+                          }
+                          path = out.getAbsolutePath();
+                      }
+                      JSObject ret = new JSObject();
+                      ret.put("path", path);
+                      call.resolve(ret);
+                  } catch (Exception e) { call.reject("resolvePath failed: " + e.getMessage()); }
               }
               @PluginMethod
               public void getAudioOutputs(PluginCall call) {
@@ -565,7 +627,7 @@ jobs:
                 releasePlayer();
                 startForegroundCompat(buildNotification());
                 if (playing) { acquireWake(); }
-                else stopAll();
+                else { releaseWake(); refreshNotification(); }
                 break;
             }
             case ACTION_PAUSE: pauseAndStop(); break;
@@ -773,7 +835,13 @@ jobs:
               /** Pause stops the foreground service (per spec); position is kept in
                *  static state so JS resume restarts from the same place. */
               private void pauseAndStop() {
-                  if (webMode) { if (listener != null) listener.onControl("pause"); }
+                  if (webMode) {
+                      // JS pauses HTMLAudio and mirrors paused state back;
+                      // keep the foreground notification alive.
+                      playing = false;
+                      if (listener != null) listener.onControl("pause");
+                      return;
+                  }
                   if (player != null) {
             try { lastPosition = player.getCurrentPosition() / 1000.0; } catch (Exception ignored) {}
                   }
