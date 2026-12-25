@@ -2,7 +2,7 @@
   <img src="logo.jpg" alt="BeeLoop Logo" width="280"/>
 </p>
 
-<h1 align="center">BeeLoop</h1>
+<h1 align="center">LoveBee</h1>
 
 <p align="center">
   <strong>Offline Music. Liquid Glass Precision.</strong>
