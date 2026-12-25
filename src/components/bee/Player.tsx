@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { shareSong } from "@/lib/music/actions";
 import { fmt, parseLyrics } from "@/lib/music/logic";
-import { getAudioOutputs } from "@/lib/music/native";
+import { applySystemBars, getAudioOutputs } from "@/lib/music/native";
 import {
   cycleRepeat,
   next,
@@ -88,7 +88,7 @@ function Toggle({
 
 // Isolated tick subscribers: progress/volume updates re-render only these
 // small sections, never the whole player (artwork, glass, actions).
-function ProgressSection({ songId, kind, lime }: { songId: string; kind: string; lime: boolean }) {
+function ProgressSection({ songId, kind, lime, trackVariant, light }: { songId: string; kind: string; lime: boolean; trackVariant?: "gradient" | "thinWhite"; light?: boolean }) {
   const { time, duration } = useClock();
   const frac = duration > 0 ? time / duration : 0;
   return (
@@ -102,9 +102,9 @@ function ProgressSection({ songId, kind, lime }: { songId: string; kind: string;
       ) : kind === "wave" ? (
         <Wave seed={songId} value={frac} onChange={seek} bars={64} className="h-11" />
       ) : (
-        <Track label="Song progress" value={frac} onChange={seek} className="h-8" />
+        <Track label="Song progress" value={frac} onChange={seek} variant={trackVariant ?? "standard"} className={trackVariant ? "h-9" : "h-8"} />
       )}
-      <div className="mt-1 flex justify-between text-xs tabular-nums text-muted-foreground">
+      <div className={cn("mt-0.5 flex justify-between text-xs tabular-nums", light ? "text-white/85" : "text-muted-foreground")}>
         <span>{fmt(time)}</span>
         <span>{lime ? `-${fmt(Math.max(0, duration - time))}` : fmt(duration)}</span>
       </div>
@@ -115,7 +115,7 @@ function ProgressSection({ songId, kind, lime }: { songId: string; kind: string;
 function VolumeRow({ variant }: { variant: "standard" | "pill" | "thin" }) {
   const volume = useBee((s) => s.volume);
   return (
-    <div className="mt-2 flex items-center gap-3 px-1">
+    <div className="flex w-full items-center gap-2 px-1">
       <button type="button" aria-label="Mute" onClick={() => setVolume(0)} className="shrink-0">
         <Volume1 className="size-5" />
       </button>
@@ -146,6 +146,7 @@ export function Player() {
   const white = theme === "white";
   const artBg = theme === "emerald" || theme === "universal";
   const [artColor, setArtColor] = useState<string | null>(null);
+  const dark = useBee((s) => s.dark);
   const [outputName, setOutputName] = useState("Phone speaker");
   useEffect(() => {
     let live = true;
@@ -179,7 +180,16 @@ export function Player() {
     img.src = song.coverUrl;
     return () => { live = false; };
   }, [artBg, song?.id, song?.coverUrl, song?.art]);
+  useEffect(() => {
+    if (!artBg || !artColor) return;
+    const m = artColor.match(/\d+/g);
+    const hex = m && m.length >= 3 ? "#" + m.slice(0,3).map((x) => Number(x).toString(16).padStart(2,"0")).join("") : theme === "emerald" ? "#0b6b9a" : "#eaf4ff";
+    void applySystemBars(theme === "emerald" || dark, hex);
+  }, [artBg, artColor, theme, dark]);
   const lime = theme === "lime";
+  // Artwork themes: liquid-glass tint, progress and volume colours all
+  // follow the album art colour.
+  const artVars = artColor ? ({ "--wave": artColor, "--primary": artColor, "--link": artColor, "--art-color": artColor } as React.CSSProperties) : undefined;
   const gesture = useRef<{ id: number; x: number; y: number; onArtwork: boolean } | null>(null);
   const swipe = {
     onPointerDown: (e: React.PointerEvent) => {
@@ -322,6 +332,81 @@ export function Player() {
     (x) => x && x !== "Unknown",
   );
 
+
+  const bgLayer = artBg && (
+    <div aria-hidden className="pointer-events-none fixed inset-y-0 left-1/2 z-0 w-full max-w-[430px] -translate-x-1/2 overflow-hidden" style={{ background: artColor ?? (theme === "emerald" ? "#0b6b9a" : "#eaf4ff") }}>
+      {song.coverUrl && <img src={song.coverUrl} alt="" className="size-full scale-150 object-cover opacity-90 blur-3xl saturate-200" />}
+      <div className="absolute inset-0" style={{ background: theme === "emerald" ? `radial-gradient(120% 70% at 50% 28%, transparent 30%, ${artColor ?? "#0b6b9a"}99 78%, ${artColor ?? "#0b6b9a"} 100%)` : `radial-gradient(130% 65% at 50% 24%, transparent 25%, ${artColor ?? "#ffd51f"}66 72%, ${artColor ?? "#ffd51f"}b3 100%), linear-gradient(180deg, rgb(255 255 255/.28), transparent 45%, ${artColor ?? "#7ec3f2"}59 100%)` }} />
+    </div>
+  );
+  const phonePill = (light: boolean) => (
+    <button type="button" onClick={() => openSheet({ t: "output" })} className={cn("press glass flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-semibold", light && "text-white")}>
+      <Volume2 className="size-4" /> <span className="max-w-36 truncate">{outputName}</span>
+    </button>
+  );
+
+  if (theme === "emerald") return (
+    <div className="relative z-10 flex min-h-full touch-pan-x flex-col text-white" style={artVars} {...swipe}>{bgLayer}
+      <div className="relative flex items-center justify-between gap-2">
+        <IconBtn className="size-11 text-white" label="Back" onClick={() => void navigate({ to: "/" })}><ChevronLeft className="size-5" /></IconBtn>
+        {phonePill(true)}
+        <div className="flex items-center gap-1">
+          <IconBtn className="size-10 text-white" label="Output" onClick={() => openSheet({ t: "output" })}><Share2 className="size-5" /></IconBtn>
+          <button type="button" aria-label="Player menu" onClick={() => openSheet({ t: "playerMenu" })} className="press grid size-10 place-items-center"><MoreHorizontal className="size-6 rotate-90" /></button>
+        </div>
+      </div>
+      <div data-artwork className="relative mt-3 w-full overflow-hidden rounded-[26px] shadow-2xl ring-1 ring-white/50" style={{ aspectRatio: "1.12", maxHeight: "34dvh" }}>
+        <Cover song={song} big className="size-full" />
+      </div>
+      <div className="relative mt-3 flex items-start justify-between gap-3 text-left">
+        <div className="min-w-0"><h1 className="truncate text-[27px] font-extrabold leading-tight">{song.title}</h1>
+        <p className="truncate text-[13px] text-white/80">{song.artist} · {song.album}{song.genre && song.genre !== "Unknown" ? ` · ${song.genre}` : ""}</p></div>
+        <button type="button" aria-label="Player menu" onClick={() => openSheet({ t: "playerMenu" })} className="press glass grid size-11 shrink-0 place-items-center rounded-full text-white"><MoreHorizontal className="size-5" /></button>
+      </div>
+      <ProgressSection songId={song.id} kind="slider" lime={false} light />
+      <div className="relative mt-1 flex items-center justify-between gap-3">
+        <button type="button" aria-label="Previous" onClick={prev} className="press glass grid size-[86px] place-items-center rounded-full text-white shadow-xl"><SkipBack className="size-8 fill-current" /></button>
+        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle} className="press grid size-[92px] place-items-center rounded-[30%] bg-white text-slate-900 shadow-2xl" style={{ boxShadow: `0 20px 44px -10px ${artColor ?? "#0b6b9a"}cc, inset 0 2px 2px rgb(255 255 255/.9)` }}>{playing ? <Pause className="size-9 fill-current" /> : <Play className="size-9 fill-current" />}</button>
+        <button type="button" aria-label="Next" onClick={next} className="press glass grid size-[86px] place-items-center rounded-full text-white shadow-xl"><SkipForward className="size-8 fill-current" /></button>
+      </div>
+      <div className="relative mt-3 flex items-center gap-2.5">
+        <div className="glass flex min-w-0 flex-1 items-center gap-2 rounded-full px-3 py-1 text-white"><Volume1 className="size-4 shrink-0" /><VolumeRow variant="thin" /></div>
+        <button type="button" aria-label="Shuffle" onClick={toggleShuffle} className={cn("press glass grid size-11 shrink-0 place-items-center rounded-full text-white", shuffle && "ring-2 ring-white")}><Shuffle className="size-5" /></button>
+        <button type="button" aria-label="Repeat" onClick={cycleRepeat} className={cn("press glass grid size-11 shrink-0 place-items-center rounded-full text-white", repeat !== "off" && "ring-2 ring-white")}>{repeat === "one" ? <Repeat1 className="size-5" /> : <Repeat className="size-5" />}</button>
+        <button type="button" aria-label="Favourite" onClick={() => toggleFav(song.id)} className="press glass grid size-11 shrink-0 place-items-center rounded-full text-white"><Heart className={cn("size-5", fav && "fill-current")} /></button>
+      </div>
+    </div>
+  );
+
+  if (theme === "universal") return (
+    <div className={cn("relative z-10 flex min-h-full touch-pan-x flex-col", dark && "text-white")} style={artVars} {...swipe}>{bgLayer}
+      <div className="relative flex items-center justify-between gap-2">
+        <IconBtn className="size-12" label="Back" onClick={() => void navigate({ to: "/" })}><ChevronDown className="size-5" /></IconBtn>
+        {phonePill(false)}
+        <IconBtn className="size-12" label="Player menu" onClick={() => openSheet({ t: "playerMenu" })}><MoreHorizontal className="size-5" /></IconBtn>
+      </div>
+      <div data-artwork className="relative mt-2.5 w-full overflow-hidden rounded-[24px] shadow-2xl ring-2 ring-white/70" style={{ aspectRatio: "1.18", maxHeight: "33dvh" }}>
+        <Cover song={song} big className="size-full" />
+      </div>
+      <div className="relative mt-3 flex items-start justify-between gap-3 text-left">
+        <div className="min-w-0"><h1 className="truncate text-[27px] font-extrabold leading-tight text-[#16324f] dark:text-white">{song.title}</h1>
+        <p className="truncate text-[13px] opacity-75">{song.artist} · {song.album}</p></div>
+        <button type="button" aria-label="Favourite" onClick={() => toggleFav(song.id)} className="press glass grid size-12 shrink-0 place-items-center rounded-full"><Heart className={cn("size-6", fav && "fill-current text-rose-500")} /></button>
+      </div>
+      <ProgressSection songId={song.id} kind="slider" lime={false} trackVariant="pill" />
+      <div className="relative mt-1 flex items-center justify-between px-0.5">
+        <button type="button" aria-label="Shuffle" onClick={toggleShuffle} className={cn("press glass grid size-12 place-items-center rounded-full", shuffle && "ring-2 ring-sky-400")}><Shuffle className="size-5" /></button>
+        <button type="button" aria-label="Previous" onClick={prev} className="press glass grid size-14 place-items-center rounded-full shadow-lg"><SkipBack className="size-6 fill-current" /></button>
+        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle} className="press grid size-[72px] place-items-center rounded-full text-white shadow-2xl ring-2 ring-white/70" style={{ background: `linear-gradient(145deg, ${artColor ?? "#2f8fd0"}, rgb(255 255 255/.55) 130%)`, boxShadow: `0 18px 36px -10px ${artColor ?? "#2f8fd0"}aa, inset 0 2px 2px rgb(255 255 255/.8)` }}>{playing ? <Pause className="size-8 fill-current" /> : <Play className="size-8 fill-current" />}</button>
+        <button type="button" aria-label="Next" onClick={next} className="press glass grid size-14 place-items-center rounded-full shadow-lg"><SkipForward className="size-6 fill-current" /></button>
+        <button type="button" aria-label="Repeat" onClick={cycleRepeat} className={cn("press glass grid size-12 place-items-center rounded-full", repeat !== "off" && "ring-2 ring-amber-400")}>{repeat === "one" ? <Repeat1 className="size-5" /> : <Repeat className="size-5" />}</button>
+      </div>
+      <div className="relative"><VolumeRow variant="pill" /></div>
+      <div className="relative mt-2 grid grid-cols-4 gap-2">{def.actions.map(action)}</div>
+      <div className="relative mt-2 flex justify-center"><Link to="/lyrics" className="press glass flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold"><Music className="size-3.5" /> Lyrics <ChevronRight className="size-3.5" /></Link></div>
+    </div>
+  );
+
   return (
     <div className="relative flex min-h-full touch-pan-x flex-col" {...swipe}>
       {artBg && (
@@ -338,7 +423,7 @@ export function Player() {
       </div>
       <div className="relative">{top}</div>
 
-      <div data-artwork className="relative grid flex-1 place-items-center py-2">
+      <div data-artwork className={cn("relative grid flex-1 place-items-center py-2", (theme === "beige" || theme === "navy" || theme === "teal" || lime) && "pb-0 pt-1")}>
         {def.artwork === "fade" ? (
           /* Terracotta: wide artwork, clear at the top, bottom fading into the background */
           <div className="relative w-full" style={{ aspectRatio: "4 / 3", maxHeight: "31dvh" }}>
@@ -358,7 +443,7 @@ export function Player() {
           <div
             className="relative rounded-full p-[11px]"
             style={{
-              width: "min(74vw, 31dvh, 310px)",
+              width: "min(84vw, 37dvh, 350px)",
               aspectRatio: "1",
               background:
                 "linear-gradient(145deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.08) 38%, rgb(197 241 53 / 0.18) 72%, rgb(255 255 255 / 0.4))",
@@ -380,7 +465,7 @@ export function Player() {
         )}
       </div>
 
-      <div className="relative text-center">
+      <div className={cn("relative text-center", (theme === "beige" || theme === "navy" || theme === "teal" || lime) && "-mt-2")}>
         <h1 className="truncate px-12 text-[24px] font-extrabold leading-tight tracking-tight">{song.title}</h1>
         {meta}
         <div className="absolute right-0 top-1">{heart}</div>
@@ -416,7 +501,7 @@ export function Player() {
         </>
       )}
 
-      {def.actions.length > 0 && <div className="relative mt-2.5 grid grid-cols-4 gap-2">{def.actions.map(action)}</div>}
+      {def.actions.length > 0 && <div className={cn("relative mt-2.5 grid grid-cols-4 gap-2", theme === "navy" && "mt-4", theme === "beige" && "mt-1.5")}>{def.actions.map(action)}</div>}
 
       {def.extra === "upnext" && (
         <Link to="/queue" className="press glass relative mt-2 flex items-center gap-3 rounded-3xl p-3">
@@ -432,8 +517,8 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsCard" && (
-        <Link to="/lyrics" className="press glass relative mt-2 flex items-center gap-3 rounded-3xl p-3">
-          <span className="glass grid size-11 shrink-0 place-items-center rounded-2xl text-link">
+        <Link to="/lyrics" className="press glass relative mx-7 mt-3.5 flex items-center gap-2.5 rounded-3xl px-3 py-2">
+          <span className="glass grid size-9 shrink-0 place-items-center rounded-2xl text-link">
             <Music className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
@@ -444,7 +529,7 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsPill" && (
-        <div className="relative mt-2 flex justify-center">
+        <div className={cn("relative mt-2 flex justify-center", theme === "beige" && "mt-3.5", theme === "navy" && "mt-4")}>
           <Link to="/lyrics" className="press glass flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
             <Music className="size-3.5" /> Lyrics <ChevronRight className="size-3.5 text-link" />
           </Link>

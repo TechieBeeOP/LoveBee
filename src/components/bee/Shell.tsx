@@ -201,7 +201,7 @@ export function Shell({ children }: { children: ReactNode }) {
     [sheet, path, router],
   );
   return (
-    <div data-theme={theme} className={cn("min-h-dvh bg-muted text-foreground", dark && "dark", glass && theme !== "crimson" && "glass-on")}>
+    <div data-theme={theme} className={cn("min-h-dvh bg-background text-foreground", dark && "dark", glass && "glass-on")}>
       <div className="relative mx-auto flex h-dvh max-w-[430px] flex-col overflow-hidden bg-background shadow-2xl">
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -left-20 -top-16 size-64 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-a), transparent)" }} />
