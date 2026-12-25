@@ -74,7 +74,7 @@ type State = Persisted & Runtime;
 const defaults: Persisted = {
   theme: "teal",
   dark: false,
-  glass: false,
+  glass: true,
   glassFx: { ...GLASS_DEFAULTS },
   volume: 0.7,
   favourites: [],
@@ -667,14 +667,18 @@ export function applyTheme() {
   root.dataset["theme"] = theme;
   if (document.body) document.body.dataset["theme"] = theme;
   root.classList.toggle("dark", dark);
-  root.classList.toggle("glass-on", glass && theme !== "crimson");
+  root.classList.toggle("glass-on", glass);
   root.style.setProperty("--glass-blur", `${18 + fx.blur}px`);
   root.style.setProperty("--glass-tint", `${fx.tint}%`);
   root.style.setProperty("--glass-bg-opacity", `${fx.bg}%`);
   root.style.setProperty("--glass-refraction", `${fx.refraction}`);
   root.style.setProperty("--glass-depth", `${fx.depth}`);
-  const bars: Record<string, string> = { lime: "#f2f6ea", terra: "#f8ead8", teal: "#f6f4ea", navy: "#f8efe2", white: "#ffffff", beige: "#f4ecdc", crimson: "#171a21", universal: "#fffdf4", emerald: "#0d1117" };
-  void applySystemBars(dark || theme === "crimson" || theme === "emerald", dark ? "#171a21" : (bars[theme] ?? "#f6f4ea"));
+  // Adaptive system bars: exact page background per theme, day and dark,
+  // so no white/cream strip ever sits above or below the app.
+  const barsDay: Record<string, string> = { lime: "#f4f7ec", terra: "#f9efe0", teal: "#f7f5ec", navy: "#f7f1e4", white: "#fcfcfd", beige: "#f4ecdc", crimson: "#171a21", universal: "#fffdf4", emerald: "#0d1117" };
+  const barsDark: Record<string, string> = { lime: "#141a10", terra: "#1e130d", teal: "#0c1a1c", navy: "#12142a", white: "#141416", beige: "#241d16", crimson: "#10131a", universal: "#1c2430", emerald: "#081018" };
+  const barDark = dark || theme === "crimson" || theme === "emerald";
+  void applySystemBars(barDark, (barDark ? barsDark : barsDay)[theme] ?? "#f6f4ea");
 }
 export function setGlassFx(patch: Partial<GlassFx>) {
   set({ glassFx: { ...GLASS_DEFAULTS, ...get().glassFx, ...patch } });

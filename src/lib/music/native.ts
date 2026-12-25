@@ -13,6 +13,7 @@ interface MediaLibraryPlugin {
   resolvePath(opts: { uri: string }): Promise<{ path: string }>;
   getAudioOutputs(): Promise<{ outputs: AudioOutput[] }>;
   setAudioOutput(opts: { id: number }): Promise<{ ok: boolean; name: string }>;
+  setSystemBars(opts: { color: string; darkIcons: boolean }): Promise<void>;
 }
 const MediaLibrary = registerPlugin<MediaLibraryPlugin>("MediaLibrary");
 
@@ -76,6 +77,9 @@ export async function applySystemBars(dark: boolean, background = dark ? "#171a2
     await StatusBar.setBackgroundColor({ color: background });
     await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
     await StatusBar.show();
+    // Native plugin sets BOTH status + navigation bar to the theme colour
+    // (Capacitor StatusBar alone leaves the nav bar fixed cream/white).
+    await MediaLibrary.setSystemBars({ color: background, darkIcons: !dark });
   } catch { /* older WebView: workflow Java patch still makes bars transparent */ }
 }
 
