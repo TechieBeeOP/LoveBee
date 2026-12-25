@@ -5,7 +5,7 @@ import type { Song } from "./types";
 
 type NativeSong = {
   id: string; title: string; artist: string; album: string; genre: string;
-  duration: number; addedAt: number; folder: string; uri: string;
+  duration: number; addedAt: number; folder: string; uri: string; coverUri?: string;
 };
 export type AudioOutput = { id: number; name: string; type: string; active: boolean };
 interface MediaLibraryPlugin {
@@ -32,6 +32,7 @@ export async function scanNativeSongs(): Promise<Song[]> {
     art: Math.abs([...s.title].reduce((a, c) => a + c.charCodeAt(0), 0)) % 6,
     folder: s.folder || "Device Music",
     uri: s.uri,
+    ...(s.coverUri ? { coverUrl: Capacitor.convertFileSrc(s.coverUri) } : {}),
   }));
 }
 
@@ -48,11 +49,11 @@ export function onBackButton(handler: () => void): () => void {
 export function exitApp() { void App.exitApp(); }
 
 /** Edge-to-edge: transparent status bar over the app, icons follow day/dark. */
-export async function applySystemBars(dark: boolean): Promise<void> {
+export async function applySystemBars(dark: boolean, background = dark ? "#171a21" : "#f6f4ea"): Promise<void> {
   if (!isNative()) return;
   try {
-    await StatusBar.setOverlaysWebView({ overlay: true });
-    await StatusBar.setBackgroundColor({ color: "#00000000" });
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setBackgroundColor({ color: background });
     await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
   } catch { /* older WebView: workflow Java patch still makes bars transparent */ }
 }
@@ -78,7 +79,10 @@ export async function setAudioOutput(id: number): Promise<{ ok: boolean; name: s
 export type QueueItem = { id: string; uri: string; title: string; artist: string; album: string; duration: number };
 export type PlaybackState = { running: boolean; playing: boolean; webMode: boolean; id: string; index: number; position: number; duration: number; event?: string };
 interface PlaybackPlugin {
-  playQueue(opts: { queue: string; index: number; repeat: string; volume: number; autoplay: boolean; position: number }): Promise<void>;
+  playQueue(opts: { queue: string; index: number; repeat: string; volume: number; autoplay: boolean; position: number; sleepEnd?: boolean }): Promise<void>;
+  shareSong(opts: { uri: string; text: string }): Promise<void>;
+  voiceSearch(): Promise<{ text: string }>;
+  setSleepEnd(opts: { sleepEnd: boolean }): Promise<void>;
   webPlayback(opts: { id: string; title: string; artist: string; playing: boolean }): Promise<void>;
   pausePlayback(): Promise<void>; resumePlayback(): Promise<void>;
   nextTrack(): Promise<void>; prevTrack(): Promise<void>; stopPlayback(): Promise<void>;
@@ -86,12 +90,16 @@ interface PlaybackPlugin {
   setPlaybackVolume(opts: { volume: number }): Promise<void>;
   getPlaybackState(): Promise<PlaybackState>;
   updateQueue(opts: { queue: string; repeat: string }): Promise<void>;
+  setEqualizer(opts: { on: boolean; gains: string; bass: number; virt: number }): Promise<void>;
   addListener(event: string, cb: (data: never) => void): Promise<{ remove: () => void }>;
 }
 const Playback = MediaLibrary as unknown as PlaybackPlugin;
 
-export const nativePlayQueue = (queue: QueueItem[], index: number, repeat: string, volume: number, autoplay = true, position = 0) =>
-  isNative() ? Playback.playQueue({ queue: JSON.stringify(queue), index, repeat, volume, autoplay, position }).catch(() => undefined) : Promise.resolve();
+export const nativePlayQueue = async (queue: QueueItem[], index: number, repeat: string, volume: number, autoplay = true, position = 0, sleepEnd = false): Promise<boolean> => {
+  if (!isNative()) return false;
+  try { await Playback.playQueue({ queue: JSON.stringify(queue), index, repeat, volume, autoplay, position, sleepEnd }); return true; }
+  catch { return false; }
+};
 export const nativeWebPlayback = (id: string, title: string, artist: string, playing: boolean) =>
   isNative() ? Playback.webPlayback({ id, title, artist, playing }).catch(() => undefined) : Promise.resolve();
 export const nativePause = () => (isNative() ? Playback.pausePlayback().catch(() => undefined) : Promise.resolve());
@@ -111,3 +119,17 @@ export function onPlaybackEvent<T>(event: "playbackState" | "playbackControl" | 
 
 export const nativeUpdateQueue = (queue: QueueItem[], repeat: string) =>
   isNative() ? Playback.updateQueue({ queue: JSON.stringify(queue), repeat }).catch(() => undefined) : Promise.resolve();
+
+export const nativeEqualizer = (on: boolean, gains: number[], bass: number, virt: number) =>
+  isNative() ? Playback.setEqualizer({ on, gains: gains.join(","), bass, virt }).catch(() => undefined) : Promise.resolve();
+
+export const nativeShare = async (uri: string, text: string): Promise<boolean> => {
+  if (!isNative()) return false;
+  try { await Playback.shareSong({ uri, text }); return true; } catch { return false; }
+};
+export const nativeVoiceSearch = async (): Promise<string | null> => {
+  if (!isNative()) return null;
+  try { const r = await Playback.voiceSearch(); return r.text || null; } catch { return null; }
+};
+export const nativeSleepEnd = (sleepEnd: boolean) =>
+  isNative() ? Playback.setSleepEnd({ sleepEnd }).catch(() => undefined) : Promise.resolve();

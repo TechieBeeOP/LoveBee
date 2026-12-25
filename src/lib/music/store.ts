@@ -6,7 +6,7 @@ import { dbAll, dbAudio, dbDelete, dbDrop, dbPut, type MetaRec } from "./db";
 import { nextIndex, shuffleKeepFirst } from "./logic";
 import { SAMPLES, SAMPLE_LYRICS, sampleBlob } from "./samples";
 import type { EqState, Playlist, Repeat, Song, SortState, ThemeId } from "./types";
-import { applySystemBars, isNative, nativeNext, nativePause, nativePlayQueue, nativePlaybackState, nativePrev, nativeSeek, nativeStop, nativeUpdateQueue, nativeUrl, nativeVolume, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
+import { applySystemBars, isNative, nativeNext, nativePause, nativePlayQueue, nativePlaybackState, nativePrev, nativeSeek, nativeSleepEnd, nativeStop, nativeEqualizer, nativeUpdateQueue, nativeUrl, nativeVolume, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 6000, 12000, 16000];
 export const EQ_LABELS = ["60Hz", "150Hz", "400Hz", "1kHz", "2.4kHz", "6kHz", "12kHz", "16kHz"];
@@ -50,6 +50,7 @@ type Persisted = {
   repeat: Repeat;
   sort: SortState;
   hiddenSamples: string[];
+  hiddenNativeIds: string[];
   lastSongId: string | null;
   positions: Record<string, number>;
   notes: Note[];
@@ -90,6 +91,7 @@ const defaults: Persisted = {
   repeat: "off",
   sort: { key: "added", desc: false, only: "all" },
   hiddenSamples: [],
+  hiddenNativeIds: [],
   lastSongId: null,
   positions: {},
   notes: [],
@@ -132,6 +134,7 @@ export const useBee = create<State>()(
         repeat: s.repeat,
         sort: s.sort,
         hiddenSamples: s.hiddenSamples,
+        hiddenNativeIds: s.hiddenNativeIds,
         lastSongId: s.lastSongId,
         positions: s.positions,
         notes: s.notes,
@@ -170,13 +173,17 @@ const get = useBee.getState;
 const set = useBee.setState;
 
 /* ---------- library ---------- */
-export function allSongs(s: Pick<State, "userSongs" | "hiddenSamples"> = get()): Song[] {
-  return [...SAMPLES.filter((x) => !s.hiddenSamples.includes(x.id)), ...s.userSongs];
+export function allSongs(s: Pick<State, "userSongs" | "hiddenSamples" | "hiddenNativeIds"> = get()): Song[] {
+  // Once real device songs are scanned, demo samples must not pollute the
+  // library/queue (they were first in queue and blocked real playback).
+  const hasDevice = s.userSongs.some((x) => x.uri);
+  return [...(hasDevice ? [] : SAMPLES.filter((x) => !s.hiddenSamples.includes(x.id))), ...s.userSongs.filter((x) => !(s.hiddenNativeIds ?? []).includes(x.id))];
 }
 export function useSongs(): Song[] {
   const userSongs = useBee((s) => s.userSongs);
   const hiddenSamples = useBee((s) => s.hiddenSamples);
-  return useMemo(() => allSongs({ userSongs, hiddenSamples }), [userSongs, hiddenSamples]);
+  const hiddenNativeIds = useBee((s) => s.hiddenNativeIds);
+  return useMemo(() => allSongs({ userSongs, hiddenSamples, hiddenNativeIds }), [userSongs, hiddenSamples, hiddenNativeIds]);
 }
 export function useSongMap(): Map<string, Song> {
   const songs = useSongs();
@@ -203,6 +210,7 @@ let loadToken = 0;
 let nativeActive = false;
 let nativePoll: ReturnType<typeof setInterval> | null = null;
 let pendingNativeSeek = 0;
+let nativeFailedFor = "";
 function queuePayload() {
   return get().queue.map((id) => {
     const s = findSong(id);
@@ -229,7 +237,11 @@ let nativeEventsBound = false;
 function bindNativeEvents() {
   if (nativeEventsBound || !isNative()) return;
   nativeEventsBound = true;
-  onPlaybackEvent<PlaybackState>("playbackState", (st) => { if (nativeActive) syncNativeState(st); });
+  onPlaybackEvent<PlaybackState>("playbackState", (st) => {
+    if (!nativeActive) return;
+    if (st.event === "error") { nativeActive = false; nativeFailedFor = get().currentId ?? ""; set({ isPlaying: false }); toast.error("Native playback failed, trying again in app."); const id = get().currentId; if (id) void load(id, true); return; }
+    syncNativeState(st);
+  });
   onPlaybackEvent<{ action: string }>("playbackControl", ({ action }) => {
     if (action === "next") next();
     else if (action === "prev") prev();
@@ -364,8 +376,8 @@ async function playEl() {
   if (ctx?.state === "suspended") await ctx.resume().catch(() => undefined);
   try {
     await el().play();
-  } catch {
-    /* play() rejects when interrupted by a new load; the next load handles it */
+  } catch (e) {
+    if (e instanceof Error && e.name !== "AbortError") toast.error("This song could not be played.");
   }
 }
 
@@ -382,7 +394,7 @@ async function load(id: string, autoplay: boolean) {
     return;
   }
   const song = findSong(id);
-  if (isNative() && song?.uri) {
+  if (isNative() && song?.uri && nativeFailedFor !== id) {
     nativeActive = true;
     bindNativeEvents();
     a.pause();
@@ -391,9 +403,31 @@ async function load(id: string, autoplay: boolean) {
     if (autoplay) countPlay(id);
     const pos = pendingNativeSeek;
     pendingNativeSeek = 0;
-    await nativePlayQueue(queuePayload(), get().qi, get().repeat, get().volume, autoplay, pos);
+    void nativeEqualizer(get().eq.on, get().eq.gains, get().eq.bass, get().eq.virt);
+    const started = await nativePlayQueue(queuePayload(), get().qi, get().repeat, get().volume, autoplay, pos, get().sleepEnd);
     set({ isPlaying: autoplay });
     startNativePoll();
+    if (autoplay) {
+      // Verify the native engine actually started; if the service/plugin
+      // failed silently, fall back to WebView playback of the same file so
+      // the song still plays instead of sitting at 0:00.
+      setTimeout(() => {
+        if (token !== loadToken || !nativeActive || get().currentId !== id) return;
+        void nativePlaybackState().then(async (st) => {
+          const ok = started && st?.running && st.id === id && (st.playing || st.position > 0);
+          if (ok) return;
+          nativeActive = false;
+          nativeFailedFor = id;
+          void nativeStop();
+          const u = await urlFor(id);
+          if (!u || get().currentId !== id) return;
+          if (!get().isPlaying) return;
+          a.src = u;
+          if (pos > 0) a.currentTime = pos;
+          await playEl();
+        });
+      }, 1500);
+    }
     return;
   }
   nativeActive = false;
@@ -460,7 +494,7 @@ export function toggle() {
   }
   if (nativeActive) {
     if (s.isPlaying) { void nativePause(); set({ isPlaying: false }); }
-    else void load(s.currentId, true);
+    else { pendingNativeSeek = useClock.getState().time; void load(s.currentId, true); }
     return;
   }
   const a = el();
@@ -469,6 +503,7 @@ export function toggle() {
   else a.pause();
 }
 export function jumpTo(i: number) {
+  pendingNativeSeek = 0;
   const id = get().queue[i];
   if (!id) return;
   set({ qi: i });
@@ -477,16 +512,11 @@ export function jumpTo(i: number) {
 export function next() {
   const s = get();
   if (!s.queue.length) return;
-  if (nativeActive) { void nativeNext(); return; }
   jumpTo(s.qi + 1 < s.queue.length ? s.qi + 1 : 0);
 }
 export function prev() {
   const s = get();
-  if (nativeActive) { void nativePrev(); return; }
-  if (audio && audio.currentTime > 3) {
-    audio.currentTime = 0;
-    return;
-  }
+  if (useClock.getState().time > 3) { seek(0); return; }
   if (!s.queue.length) return;
   jumpTo(s.qi > 0 ? s.qi - 1 : s.queue.length - 1);
 }
@@ -495,7 +525,7 @@ export function seek(frac: number) {
     const d = useClock.getState().duration;
     if (!d) return;
     const pos = Math.min(d - 0.05, Math.max(0, frac * d));
-    pendingNativeSeek = pos;
+    if (!get().isPlaying) pendingNativeSeek = pos;
     useClock.setState({ time: pos });
     if (get().isPlaying) void nativeSeek(pos);
     return;
@@ -537,19 +567,20 @@ export function cycleRepeat() {
 }
 
 /* ---------- queue ---------- */
+function syncNativeQueue() { if (nativeActive) void nativeUpdateQueue(queuePayload(), get().repeat); }
 export function playNext(id: string) {
   const s = get();
   if (!s.currentId) return playSongs([id]);
   const q = [...s.queue];
   q.splice(s.qi + 1, 0, id);
   set({ queue: q, baseQueue: [...s.baseQueue, id] });
-  toast("Playing next");
+  syncNativeQueue(); toast("Playing next");
 }
 export function addToQueue(ids: string[]) {
   const s = get();
   if (!s.currentId) return playSongs(ids);
   set({ queue: [...s.queue, ...ids], baseQueue: [...s.baseQueue, ...ids] });
-  toast(ids.length > 1 ? `${ids.length} songs added to queue` : "Added to queue");
+  syncNativeQueue(); toast(ids.length > 1 ? `${ids.length} songs added to queue` : "Added to queue");
 }
 export function moveQueue(i: number, dir: -1 | 1) {
   const s = get();
@@ -560,16 +591,16 @@ export function moveQueue(i: number, dir: -1 | 1) {
   const q = [...s.queue];
   q[i] = b;
   q[j] = a;
-  set({ queue: q, qi: s.qi === i ? j : s.qi === j ? i : s.qi });
+  set({ queue: q, qi: s.qi === i ? j : s.qi === j ? i : s.qi }); syncNativeQueue();
 }
 export function removeFromQueue(i: number) {
   const s = get();
   if (i === s.qi) return;
-  set({ queue: s.queue.filter((_, k) => k !== i), qi: i < s.qi ? s.qi - 1 : s.qi });
+  set({ queue: s.queue.filter((_, k) => k !== i), qi: i < s.qi ? s.qi - 1 : s.qi }); syncNativeQueue();
 }
 export function clearUpcoming() {
   const s = get();
-  set({ queue: s.queue.slice(0, s.qi + 1) });
+  set({ queue: s.queue.slice(0, s.qi + 1) }); syncNativeQueue();
 }
 
 /* ---------- favourites, playlists, lyrics ---------- */
@@ -612,11 +643,14 @@ export function setLyrics(id: string, text: string) {
 export function setEq(patch: Partial<EqState>) {
   set({ eq: { ...get().eq, ...patch } });
   applyEq();
+  const e = get().eq;
+  void nativeEqualizer(e.on, e.gains, e.bass, e.virt);
 }
 export function setSleep(v: number | "end" | null) {
   if (v === null) set({ sleepEndsAt: null, sleepEnd: false });
   else if (v === "end") set({ sleepEndsAt: null, sleepEnd: true });
   else set({ sleepEndsAt: Date.now() + v * 60000, sleepEnd: false });
+  void nativeSleepEnd(get().sleepEnd);
   toast(
     v === null
       ? "Sleep timer off"
@@ -630,7 +664,7 @@ export function tickSleep() {
   if (s.sleepEndsAt && Date.now() >= s.sleepEndsAt) {
     audio?.pause();
     if (nativeActive) void nativePause();
-    set({ sleepEndsAt: null });
+    set({ sleepEndsAt: null, isPlaying: false });
     note("Sleep timer stopped playback.");
     toast("Sleep timer finished — playback stopped");
   }
@@ -640,6 +674,7 @@ export function applyTheme() {
   const fx = { ...GLASS_DEFAULTS, ...glassFx };
   const root = document.documentElement;
   root.dataset["theme"] = theme;
+  if (document.body) document.body.dataset["theme"] = theme;
   root.classList.toggle("dark", dark);
   root.classList.toggle("glass-on", glass && theme !== "crimson");
   root.style.setProperty("--glass-blur", `${18 + fx.blur}px`);
@@ -647,7 +682,8 @@ export function applyTheme() {
   root.style.setProperty("--glass-bg-opacity", `${fx.bg}%`);
   root.style.setProperty("--glass-refraction", `${fx.refraction}`);
   root.style.setProperty("--glass-depth", `${fx.depth}`);
-  void applySystemBars(dark);
+  const bars: Record<string, string> = { lime: "#f2f6ea", terra: "#f8ead8", teal: "#f6f4ea", navy: "#f8efe2", white: "#ffffff", beige: "#f4ecdc", crimson: "#171a21", universal: "#fffdf4", emerald: "#0d1117" };
+  void applySystemBars(dark || theme === "crimson" || theme === "emerald", dark ? "#171a21" : (bars[theme] ?? "#f6f4ea"));
 }
 export function setGlassFx(patch: Partial<GlassFx>) {
   set({ glassFx: { ...GLASS_DEFAULTS, ...get().glassFx, ...patch } });
@@ -774,6 +810,7 @@ export async function removeSong(id: string) {
   if (!song) return;
   if (!song.sample && !song.uri) await dbDelete(id).catch(() => undefined);
   const wasCurrent = s.currentId === id;
+  if (wasCurrent && nativeActive) { nativeActive = false; void nativeStop(); }
   if (wasCurrent && audio) {
     audio.pause();
     audio.removeAttribute("src");
@@ -787,6 +824,7 @@ export async function removeSong(id: string) {
   set({
     userSongs: s.userSongs.filter((x) => x.id !== id),
     hiddenSamples: song.sample ? [...s.hiddenSamples, id] : s.hiddenSamples,
+    hiddenNativeIds: song.uri ? [...(s.hiddenNativeIds ?? []), id] : (s.hiddenNativeIds ?? []),
     favourites: s.favourites.filter((x) => x !== id),
     history: s.history.filter((h) => h.id !== id),
     playlists: s.playlists.map((p) => ({ ...p, songIds: p.songIds.filter((x) => x !== id) })),
@@ -809,11 +847,14 @@ export async function resetAll() {
 }
 
 export async function rescanSongs() {
-  const scanned = await scanNativeSongs().catch(() => [] as Song[]);
+  let scanned: Song[];
+  try { scanned = await scanNativeSongs(); }
+  catch { toast.error("Could not scan. Allow audio permission for LoveBee in phone settings."); return; }
+  if (!scanned.length && get().userSongs.some((x) => x.uri)) { toast("No songs found on this device"); return; }
   const s = get();
   const kept = s.userSongs.filter((x) => !x.uri && !scanned.some((y) => y.id === x.id));
   const userSongs = [...scanned, ...kept];
-  const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples }).map((x) => x.id);
+  const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples, hiddenNativeIds: s.hiddenNativeIds }).map((x) => x.id);
   const queue = [...s.queue.filter((id) => ids.includes(id)), ...ids.filter((id) => !s.queue.includes(id))];
   const currentId = s.currentId && ids.includes(s.currentId) ? s.currentId : (queue[0] ?? null);
   set({ userSongs, queue, baseQueue: ids, qi: Math.max(0, queue.indexOf(currentId ?? "")), currentId });
@@ -833,7 +874,7 @@ export async function initBee() {
   const seen = new Set(scanned.map((x) => x.id));
   const userSongs = [...scanned, ...imported.filter((x) => !seen.has(x.id))];
   const s = get();
-  const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples }).map((x) => x.id);
+  const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples, hiddenNativeIds: s.hiddenNativeIds }).map((x) => x.id);
   const qi = Math.max(0, s.lastSongId ? ids.indexOf(s.lastSongId) : 0);
   const currentId = ids[qi] ?? null;
   set({ userSongs, queue: ids, baseQueue: ids, qi, currentId, ready: true });

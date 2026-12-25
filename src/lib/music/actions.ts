@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { openSheet } from "./store";
+import { isNative, nativeShare, nativeVoiceSearch } from "./native";
 import type { Song } from "./types";
 
 export async function shareSong(song: Song | undefined) {
@@ -7,7 +8,8 @@ export async function shareSong(song: Song | undefined) {
     toast("Nothing is playing yet.");
     return;
   }
-  const text = `Listening to "${song.title}" by ${song.artist} on BeeMusic`;
+  const text = `Listening to "${song.title}" by ${song.artist} on LoveBee`;
+  if (isNative() && await nativeShare(song.uri ?? "", text)) return;
   try {
     if (typeof navigator.share === "function") {
       await navigator.share({ title: song.title, text, url: location.origin });
@@ -32,6 +34,14 @@ type Recognition = {
 };
 
 export function voiceSearch(onText: (t: string) => void) {
+  if (isNative()) {
+    toast("Listening… say a song or artist");
+    void nativeVoiceSearch().then((text) => {
+      if (text) onText(text);
+      else toast.error("Could not hear anything. Check microphone permission.");
+    });
+    return;
+  }
   const w = window as unknown as Record<string, unknown>;
   const Ctor = (w["SpeechRecognition"] ?? w["webkitSpeechRecognition"]) as
     | (new () => Recognition)
@@ -40,7 +50,7 @@ export function voiceSearch(onText: (t: string) => void) {
     openSheet({
       t: "msg",
       title: "Voice search",
-      text: "Voice search is not supported in this browser. Type in the search bar on Home instead.",
+      text: "Voice search is not supported on this phone. Type in the search bar on Home instead.",
     });
     return;
   }

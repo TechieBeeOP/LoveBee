@@ -8,7 +8,7 @@ export function parseLyrics(text: string): { timed: boolean; lines: LyricLine[] 
   let timed = false;
   for (const raw of text.split(/\r?\n/)) {
     const stamps = [...raw.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
-    const body = raw.replace(/\[[^\]]*\]/g, "").trim();
+    const body = raw.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, "").trim();
     if (stamps.length) {
       timed = true;
       for (const m of stamps) {
@@ -79,14 +79,15 @@ export function sortSongs(
 }
 
 export function searchSongs(songs: Song[], q: string): Song[] {
-  const s = q.trim().toLowerCase();
-  if (!s) return songs;
-  return songs.filter((x) => `${x.title} ${x.artist} ${x.album}`.toLowerCase().includes(s));
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return songs;
+  return songs.filter((x) => { const hay = `${x.title} ${x.artist} ${x.album} ${x.genre} ${x.folder}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
 
 export function fmt(sec: number): string {
   const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const h = Math.floor(s / 3600);
+  return h > 0 ? `${h}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export function fmtLong(sec: number): string {
