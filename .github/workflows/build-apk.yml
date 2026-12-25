@@ -900,8 +900,8 @@ jobs:
                              "        registerPlugin(MediaLibraryPlugin.class);\n"
                              "        Window window = getWindow();\n"
                              "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
-                             "        window.setStatusBarColor(Color.parseColor("#F6F4EA"));\n"
-                             "        window.setNavigationBarColor(Color.parseColor("#F6F4EA"));\n"
+                             "        window.setStatusBarColor(Color.rgb(246,244,234));\n"
+                             "        window.setNavigationBarColor(Color.rgb(246,244,234));\n"
                              "        super.onCreate(savedInstanceState);\n"
                              "    }\n"
                              "}", t, count=1)
