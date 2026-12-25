@@ -210,7 +210,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         {ready ? (
           <>
-            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "0.75rem" }}>{children}</main>
+            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "calc(max(env(safe-area-inset-top, 0px), 28px) + 0.75rem)" }}>{children}</main>
             <div className="relative px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.5rem)" }}>
               {path !== "/player" && <MiniPlayer onPlayer={false} />}
               {!FULL.includes(path) && <BottomNav path={path} />}
