@@ -1027,7 +1027,7 @@ jobs:
           manifest.write_text(t)
           gradle = pathlib.Path("android/app/build.gradle")
           gt = gradle.read_text()
-              gradle.write_text(gt)
+          gradle.write_text(gt)
           for themes in pathlib.Path("android/app/src/main/res").glob("values*/*.xml"):
               tt = themes.read_text()
               if "</style>" not in tt:
