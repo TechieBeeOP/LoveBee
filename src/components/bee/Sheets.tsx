@@ -13,7 +13,13 @@ import {
   Palette,
   Plus,
   Share2,
+  Bluetooth,
+  Cable,
+  Headphones,
+  MonitorSpeaker,
   SlidersVertical,
+  Usb,
+  Volume2,
   Trash2,
   X,
   type LucideIcon,
@@ -21,6 +27,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { shareSong } from "@/lib/music/actions";
+import { getAudioOutputs, isNative, setAudioOutput, type AudioOutput } from "@/lib/music/native";
 import { fmt } from "@/lib/music/logic";
 import {
   addToPlaylist,
@@ -278,7 +285,7 @@ function InfoSheet({ id }: { id: string }) {
     ["Genre", song.genre],
     ["Length", fmt(song.duration)],
     ["Plays", String(plays)],
-    ["Source", song.sample ? "Built-in sample tone" : "Added from this device"],
+    ["Source", "This device"],
   ];
   return (
     <Frame title="Song info">
@@ -358,8 +365,6 @@ const SORTS: [SortKey, string][] = [
 const ONLY: [SortState["only"], string][] = [
   ["all", "All songs"],
   ["fav", "Favourites only"],
-  ["mine", "My files only"],
-  ["samples", "Samples only"],
 ];
 
 function Chip({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
@@ -430,6 +435,62 @@ function PlayerMenu() {
   );
 }
 
+
+function OutputSheet() {
+  const [outs, setOuts] = useState<AudioOutput[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const load = () =>
+    getAudioOutputs().then(setOuts).catch(() => setOuts([]));
+  useEffect(() => { void load(); }, []);
+  const pick = async (o: AudioOutput) => {
+    if (!isNative()) { setNote("Output switching works in the Android app."); return; }
+    setBusy(o.id);
+    try {
+      const r = await setAudioOutput(o.id);
+      setNote(r.ok
+        ? `Switched to ${r.name}. If music still comes from the old output, Android is keeping media on the system route — check phone sound/Bluetooth settings.`
+        : "Android did not allow switching to that output. Try phone sound/Bluetooth settings.");
+      await load();
+    } catch {
+      setNote("That output is no longer connected.");
+      await load();
+    } finally { setBusy(null); }
+  };
+  const icon = (type: string) =>
+    type === "bluetooth" ? <Bluetooth className="size-5" />
+    : type === "wired" ? <Headphones className="size-5" />
+    : type === "usb" ? <Usb className="size-5" />
+    : type === "hdmi" || type === "dock" ? <MonitorSpeaker className="size-5" />
+    : type === "earpiece" ? <Cable className="size-5" />
+    : <Volume2 className="size-5" />;
+  return (
+    <Frame title="Audio output">
+      {outs === null ? (
+        <p className="py-3 text-[13px] text-muted-foreground">Looking for outputs…</p>
+      ) : outs.length === 0 ? (
+        <p className="py-3 text-[13px]">No outputs found. Connect Bluetooth or headphones and reopen.</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {outs.map((o) => (
+            <button key={o.id} type="button" disabled={busy !== null} onClick={() => void pick(o)}
+              className="press flex items-center gap-3 rounded-2xl px-3 py-3 text-left">
+              <span className="text-link">{icon(o.type)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-semibold">{o.name}</span>
+                <span className="block text-[11px] capitalize text-muted-foreground">{o.type}</span>
+              </span>
+              {busy === o.id ? <span className="text-[11px]">Switching…</span>
+                : o.active ? <Check className="size-5 text-link" /> : null}
+            </button>
+          ))}
+        </div>
+      )}
+      {note && <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{note}</p>}
+    </Frame>
+  );
+}
+
 function Body({ sheet }: { sheet: Sheet }) {
   switch (sheet.t) {
     case "song":
@@ -464,22 +525,12 @@ function Body({ sheet }: { sheet: Sheet }) {
     case "playerMenu":
       return <PlayerMenu />;
     case "output":
-      return (
-        <Frame title="Audio output">
-          <p className="text-[13px] leading-relaxed">
-            BeeMusic is playing through this device — its speaker, or any headphones or Bluetooth
-            speaker already connected to it. A browser app cannot switch outputs itself, so change
-            the output from your device's sound or Bluetooth settings.
-          </p>
-        </Frame>
-      );
+      return <OutputSheet />;
     case "about":
       return (
-        <Frame title="About BeeMusic">
+        <Frame title="About LoveBee">
           <p className="text-[13px] leading-relaxed">
-            BeeMusic 1.0 is an offline music player. Your songs, playlists, favourites and settings
-            are stored only in this browser on this device — nothing is uploaded and there is no
-            account. The six built-in songs are short generated sample tones.
+            LoveBee is an offline music player. It scans songs already on this phone; playlists, favourites and settings stay on this device — nothing is uploaded and there is no account.
           </p>
         </Frame>
       );

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Song } from "@/lib/music/types";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +119,7 @@ function ArtBody({ v, big }: { v: number; big: boolean }) {
   }
 }
 
-export function Cover({
+export const Cover = memo(function Cover({
   song,
   className,
   big = false,
@@ -132,6 +133,9 @@ export function Cover({
       <img
         src={song.coverUrl}
         alt={`${song.title} cover`}
+        decoding="async"
+        loading={big ? "eager" : "lazy"}
+        draggable={false}
         className={cn("shrink-0 object-cover", className)}
       />
     );
@@ -146,4 +150,4 @@ export function Cover({
       <ArtBody v={song?.art ?? 0} big={big} />
     </svg>
   );
-}
+});

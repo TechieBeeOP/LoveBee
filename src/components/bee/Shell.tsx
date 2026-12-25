@@ -11,16 +11,17 @@ import {
   Pause,
   Play,
   Settings,
+  Search,
+  Folder,
   SkipBack,
   SkipForward,
   User,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { memo, useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
-import { registerPicker, voiceSearch } from "@/lib/music/actions";
+import { voiceSearch } from "@/lib/music/actions";
 import {
-  addFiles,
   initBee,
   next,
   prev,
@@ -58,6 +59,8 @@ const NAV: Record<Exclude<NavKey, "mic">, { label: string; icon: LucideIcon; pat
     path: "/playlists",
     link: linkOptions({ to: "/playlists" }),
   },
+  search: { label: "Search", icon: Search, path: "/", link: linkOptions({ to: "/" }) },
+  folders: { label: "Folders", icon: Folder, path: "/library", link: linkOptions({ to: "/library" }) },
   songs: {
     label: "Songs",
     icon: Music,
@@ -66,7 +69,7 @@ const NAV: Record<Exclude<NavKey, "mic">, { label: string; icon: LucideIcon; pat
   },
 };
 
-function BottomNav({ path }: { path: string }) {
+const BottomNav = memo(function BottomNav({ path }: { path: string }) {
   const theme = useBee((s) => s.theme);
   const navigate = useNavigate();
   return (
@@ -96,6 +99,7 @@ function BottomNav({ path }: { path: string }) {
           <Link
             key={key}
             {...item.link}
+            onClick={key === "search" ? () => setTimeout(() => document.getElementById("bee-search")?.focus(), 80) : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
               "press flex min-w-14 flex-col items-center gap-0.5 rounded-2xl px-2.5 py-1.5 text-[10px] font-medium",
@@ -109,12 +113,26 @@ function BottomNav({ path }: { path: string }) {
       })}
     </nav>
   );
+});
+
+// Only this tiny component re-renders on the progress tick, not the whole
+// mini player (cover, buttons, nav).
+function MiniProgress() {
+  const { time, duration } = useClock();
+  return (
+    <Track
+      label="Song progress"
+      value={duration > 0 ? time / duration : 0}
+      onChange={seek}
+      thumb={false}
+      className="mini-track h-2.5"
+    />
+  );
 }
 
 function MiniPlayer({ onPlayer }: { onPlayer: boolean }) {
   const song = useCurrent();
   const playing = useBee((s) => s.isPlaying);
-  const { time, duration } = useClock();
   const navigate = useNavigate();
   if (!song) return null;
   const open = () => {
@@ -136,13 +154,7 @@ function MiniPlayer({ onPlayer }: { onPlayer: boolean }) {
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs font-semibold">{song.title}</div>
         <div className="truncate text-[10px] opacity-75">{song.artist}</div>
-        <Track
-          label="Song progress"
-          value={duration > 0 ? time / duration : 0}
-          onChange={seek}
-          thumb={false}
-          className="mini-track h-2.5"
-        />
+        <MiniProgress />
       </div>
       <button type="button" aria-label="Previous song" className={btn} onClick={(e) => (e.stopPropagation(), prev())}>
         <SkipBack className="size-4 fill-current" />
@@ -189,13 +201,13 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-muted">
       <div className="relative mx-auto flex h-dvh max-w-[430px] flex-col overflow-hidden bg-background shadow-2xl">
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -left-20 -top-16 size-64 rounded-full blur-3xl" style={{ background: "var(--blob-a)" }} />
-          <div className="absolute -right-24 top-1/3 size-72 rounded-full blur-3xl" style={{ background: "var(--blob-b)" }} />
-          <div className="absolute -left-16 bottom-10 size-60 rounded-full blur-3xl" style={{ background: "var(--blob-a)" }} />
+          <div className="absolute -left-20 -top-16 size-64 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-a), transparent)" }} />
+          <div className="absolute -right-24 top-1/3 size-72 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-b), transparent)" }} />
+          <div className="absolute -left-16 bottom-10 size-60 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-a), transparent)" }} />
         </div>
         {ready ? (
           <>
-            <main className="no-scrollbar relative flex-1 overflow-y-auto px-4 pb-3" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}>{children}</main>
+            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}>{children}</main>
             <div className="relative px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.5rem)" }}>
               {path !== "/player" && <MiniPlayer onPlayer={false} />}
               {!FULL.includes(path) && <BottomNav path={path} />}
@@ -206,23 +218,10 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="relative grid flex-1 place-items-center">
             <div className="flex flex-col items-center gap-2">
               <BeeLogo className="size-14" />
-              <p className="text-sm font-bold">BeeMusic</p>
+              <p className="text-sm font-bold">LoveBee</p>
             </div>
           </div>
         )}
-        <input
-          ref={registerPicker}
-          type="file"
-          accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac,.opus"
-          multiple
-          hidden
-          aria-label="Choose audio files"
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            e.target.value = "";
-            if (files.length) void addFiles(files);
-          }}
-        />
         <Toaster position="top-center" />
       </div>
     </div>

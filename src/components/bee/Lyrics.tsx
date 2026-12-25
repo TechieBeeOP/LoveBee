@@ -1,7 +1,6 @@
 import { Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { pickFiles } from "@/lib/music/actions";
 import { activeLine, parseLyrics } from "@/lib/music/logic";
 import { seekTo, setLyrics, useBee, useClock, useCurrent } from "@/lib/music/store";
 import { cn } from "@/lib/utils";
@@ -13,7 +12,7 @@ import { LyricsEditor } from "./Sheets";
 export function Lyrics() {
   const song = useCurrent();
   const saved = useBee((s) => (song ? (s.lyrics[song.id] ?? "") : ""));
-  const time = useClock((s) => s.time);
+  const time = useClock((s) => Math.floor(s.time));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const parsed = useMemo(() => parseLyrics(saved), [saved]);
@@ -31,12 +30,7 @@ export function Lyrics() {
     return (
       <div>
         <PageHeader title="Lyrics" />
-        <Empty>
-          Nothing is playing.{" "}
-          <button type="button" className="font-semibold text-link" onClick={pickFiles}>
-            Add songs
-          </button>
-        </Empty>
+        <Empty>Nothing is playing yet.</Empty>
       </div>
     );
 
@@ -101,7 +95,7 @@ export function Lyrics() {
               disabled={l.t === null}
               onClick={() => l.t !== null && seekTo(l.t)}
               className={cn(
-                "block w-full rounded-xl px-2 py-1.5 text-left text-sm transition-all",
+                "block w-full rounded-xl px-2 py-1.5 text-left text-sm transition-colors duration-200",
                 i === active ? "bg-nav-active font-bold text-link" : "text-foreground/65",
               )}
             >

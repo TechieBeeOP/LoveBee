@@ -1,6 +1,6 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Play, Shuffle } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { playSongs, shuffleAll, useSongs } from "@/lib/music/store";
 import type { Song } from "@/lib/music/types";
 import { Cover } from "./Art";
@@ -56,10 +56,22 @@ export function SongList({
   large?: boolean;
 }) {
   const ids = useMemo(() => songs.map((s) => s.id), [songs]);
+  // Incremental rendering: first paint stays light even with thousands of
+  // scanned songs; more rows mount as the sentinel scrolls into view.
+  const [shown, setShown] = useState(60);
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => { setShown(60); }, [songs]);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || shown >= songs.length) return;
+    const io = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) setShown((n) => n + 80); }, { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, songs.length]);
   if (!songs.length) return <Empty>{empty}</Empty>;
   return (
     <div>
-      {songs.map((s) => (
+      {songs.slice(0, shown).map((s) => (
         <SongRow
           key={s.id}
           song={s}
@@ -69,6 +81,7 @@ export function SongList({
           {...(progress ? { progress: progress(s) } : {})}
         />
       ))}
+      {shown < songs.length && <div ref={sentinel} aria-hidden className="h-10" />}
     </div>
   );
 }
@@ -107,7 +120,7 @@ export function groupSongs(songs: Song[], type: GroupType) {
   const key = (s: Song) =>
     type === "artists" ? s.artist : type === "albums" ? s.album : type === "genres" ? s.genre : s.folder;
   const map = new Map<string, Song[]>();
-  for (const s of songs) map.set(key(s), [...(map.get(key(s)) ?? []), s]);
+  for (const s of songs) { const k = key(s); const arr = map.get(k); if (arr) arr.push(s); else map.set(k, [s]); }
   return [...map.entries()]
     .map(([name, list]) => ({ name, songs: list }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -116,7 +129,7 @@ export function groupSongs(songs: Song[], type: GroupType) {
 export function GroupList({ type }: { type: GroupType }) {
   const songs = useSongs();
   const groups = useMemo(() => groupSongs(songs, type), [songs, type]);
-  if (!groups.length) return <Empty>Nothing here yet. Add songs to fill your library.</Empty>;
+  if (!groups.length) return <Empty>Nothing here yet. Songs on this device will appear here.</Empty>;
   return (
     <div>
       {groups.map((g) => (

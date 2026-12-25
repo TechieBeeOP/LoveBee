@@ -14,9 +14,8 @@ import {
   SlidersHorizontal,
   TrendingUp,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
-import { pickFiles } from "@/lib/music/actions";
 import { ago, fmtLong, searchSongs, sortSongs } from "@/lib/music/logic";
 import {
   addFavs,
@@ -46,6 +45,10 @@ const FEATURED: Record<ThemeId, { tag: string; title: string; sub: string }> = {
   teal: { tag: "FEATURED PLAYLIST", title: "Golden Hour Vibes", sub: "Chill Beats for Your Day" },
   navy: { tag: "FEATURED ★", title: "Golden Hour Vibes", sub: "BeeMusic Picks" },
   white: { tag: "FEATURED", title: "Golden Hour Vibes", sub: "BeeMusic Picks" },
+  beige: { tag: "FEATURED • TOP MIX", title: "Evening Chill Mix", sub: "Relaxing beats for your night" },
+  crimson: { tag: "FEATURED", title: "Sweet but Psycho", sub: "The hit you can't stop playing" },
+  universal: { tag: "FOR YOU", title: "Golden Hour", sub: "Your daily loop" },
+  emerald: { tag: "QUICK PICKS", title: "Dance Like", sub: "Your folders and albums" },
 };
 
 const greeting = () => {
@@ -111,7 +114,7 @@ function Intro() {
         </h1>
       </div>
     );
-  if (theme === "terra")
+  if (theme === "terra" || theme === "beige")
     return (
       <div className="mt-3 flex items-end justify-between gap-2">
         <div>
@@ -136,6 +139,9 @@ function Intro() {
         </Link>
       </div>
     );
+  if (theme === "universal")
+    return (<div className="mt-3"><p className="text-[11px] text-muted-foreground">{greeting()}</p><h1 className={h}>Let's find your <span className="underline decoration-cta decoration-4 underline-offset-4">loop.</span></h1></div>);
+  if (theme === "emerald") return null;
   return (
     <div className="mt-3">
       <p className="text-[11px] text-muted-foreground">{greeting()},</p>
@@ -145,7 +151,14 @@ function Intro() {
 }
 
 function SearchBar() {
-  const search = useBee((s) => s.search);
+  const storeSearch = useBee((s) => s.search);
+  const [text, setText] = useState(storeSearch);
+  useEffect(() => { setText(storeSearch); }, [storeSearch]);
+  useEffect(() => {
+    if (text === storeSearch) return;
+    const t = setTimeout(() => setSearch(text), 180);
+    return () => clearTimeout(t);
+  }, [text, storeSearch]);
   return (
     <div className="mt-3 flex gap-2">
       <label className="glass flex min-w-0 flex-1 items-center gap-2 rounded-2xl px-3">
@@ -153,8 +166,8 @@ function SearchBar() {
         <input
           id="bee-search"
           type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
           placeholder="Search songs, artists…"
           aria-label="Search songs and artists"
           className="h-9 min-w-0 flex-1 bg-transparent text-xs outline-hidden placeholder:text-muted-foreground"
@@ -240,12 +253,12 @@ function Featured({ songs, playlist }: { songs: Song[]; playlist: Playlist | und
     >
       <div aria-hidden className="absolute -right-8 -top-10 size-28 rounded-full bg-feature-accent opacity-80" />
       <div className={cn("relative flex items-center gap-3", !artLeft && "flex-row-reverse")}>
-        <Cover song={songs[0]} big className={cn("size-20 shadow-lg", artLeft ? "rounded-2xl" : "rounded-full")} />
+        <button type="button" aria-label="Open featured playlist" onClick={open} className="press shrink-0"><Cover song={songs[0]} big className={cn("size-20 shadow-lg", artLeft ? "rounded-2xl" : "rounded-full")} /></button>
         <div className="min-w-0 flex-1">
           <span className="inline-block rounded-md bg-feature-accent px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-cta-foreground">
             {f.tag}
           </span>
-          <h2 className="mt-1 text-base font-bold leading-tight">{f.title}</h2>
+          <button type="button" onClick={open} className="mt-1 block text-left text-base font-bold leading-tight">{f.title}</button>
           <p className="text-[11px] opacity-85">{f.sub}</p>
           <div className="mt-2 flex items-center gap-2">
             <button
@@ -388,14 +401,7 @@ export function Home() {
       Sort <ChevronDown className="size-3.5" />
     </button>
   );
-  const noSongs = (
-    <Empty>
-      Your library is empty.{" "}
-      <button type="button" className="font-semibold text-link" onClick={pickFiles}>
-        Add songs
-      </button>
-    </Empty>
-  );
+  const noSongs = <Empty>No songs found on this device yet.</Empty>;
 
   let body;
   if (search.trim()) {
@@ -444,6 +450,12 @@ export function Home() {
     );
   } else if (!songs.length) {
     body = <div className="mt-4">{noSongs}</div>;
+  } else if (theme === "beige" || theme === "crimson") {
+    body = (<><Featured songs={featured} playlist={featuredPl} /><SectionHead title={theme==="crimson"?"Recently Played":"Playlists"}>{theme==="crimson"?<SeeAll kind="history"/>:<SeeAll/>}</SectionHead>{theme==="crimson"?<SongList songs={recent.slice(0,4)} empty="" />:<PlaylistCards />}<SectionHead title="Songs"><SeeAll kind="songs" /></SectionHead><SongList songs={sorted.slice(0,4)} empty="" /></>);
+  } else if (theme === "universal") {
+    body = (<><SectionHead title="For You"><SeeAll /></SectionHead><PlaylistCards /><SectionHead title="Your Library"><SeeAll kind="songs" /></SectionHead><SongList songs={sorted.slice(0,4)} empty="" /></>);
+  } else if (theme === "emerald") {
+    body = (<><SectionHead title="Quick Picks" /><SongList songs={sorted.slice(0,4)} empty="" /><SectionHead title="Folders" /><GroupList type="folders" /><SectionHead title="Recent Albums"><SeeAll kind="songs" /></SectionHead><PlaylistCards /></>);
   } else if (theme === "white") {
     body = (
       <>
@@ -471,7 +483,7 @@ export function Home() {
         <PlaylistCards />
       </>
     );
-  } else if (theme === "terra") {
+  } else if (theme === "terra" || theme === "beige") {
     body = (
       <>
         <Featured songs={featured} playlist={featuredPl} />

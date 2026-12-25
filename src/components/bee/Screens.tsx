@@ -6,19 +6,20 @@ import {
   FolderPlus,
   History,
   Info,
+  Layers,
   ListMusic,
   Moon,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   SlidersVertical,
   Trash2,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Switch } from "@/components/ui/switch";
-import { pickFiles } from "@/lib/music/actions";
 import { ago, fmtLong, sortSongs } from "@/lib/music/logic";
 import {
   clearHistory,
@@ -28,6 +29,7 @@ import {
   moveQueue,
   openSheet,
   removeFromQueue,
+  rescanSongs,
   setDark,
   setTheme,
   useBee,
@@ -54,6 +56,7 @@ import { IconBtn } from "./Controls";
 import { PlaylistCards } from "./Home";
 
 export function Queue() {
+  const [showAll, setShowAll] = useState(false);
   const queue = useBee((s) => s.queue);
   const qi = useBee((s) => s.qi);
   const map = useSongMap();
@@ -66,12 +69,12 @@ export function Queue() {
         </button>
       </PageHeader>
       {queue.length === 0 && <Empty>The queue is empty. Play a song to start one.</Empty>}
-      {queue.map((id, i) => {
+      {(showAll ? queue : queue.slice(0, 120)).map((id, i) => {
         const s = map.get(id);
         if (!s) return null;
         const now = i === qi;
         return (
-          <div key={`${id}-${i}`} className={cn("glass mb-1.5 flex items-center gap-2 rounded-2xl p-1.5", now && "ring-1 ring-wave/60")}>
+          <div key={`${id}-${i}`} className={cn("glass mb-1.5 flex items-center gap-2 rounded-2xl p-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_52px]", now && "ring-1 ring-wave/60")}>
             <button type="button" onClick={() => jumpTo(i)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-label={`Play ${s.title}`}>
               <Cover song={s} className="size-9 rounded-lg" />
               <span className="min-w-0">
@@ -93,6 +96,11 @@ export function Queue() {
           </div>
         );
       })}
+      {!showAll && queue.length > 120 && (
+        <button type="button" onClick={() => setShowAll(true)} className="press glass w-full rounded-2xl py-2.5 text-xs font-semibold">
+          Show all {queue.length} songs
+        </button>
+      )}
     </div>
   );
 }
@@ -130,6 +138,7 @@ function SettingRow({ icon: Icon, label, sub, onClick, right, danger = false }: 
 export function SettingsScreen() {
   const theme = useBee((s) => s.theme);
   const dark = useBee((s) => s.dark);
+  const glass = useBee((s) => s.glass);
   const eq = useBee((s) => s.eq);
   const sleeping = useBee((s) => s.sleepEndsAt !== null || s.sleepEnd);
   const total = useSongs().length;
@@ -171,13 +180,14 @@ export function SettingsScreen() {
 
       <SectionHead title="Playback & library" />
       <SettingRow icon={Moon} label="Dark mode" sub={dark ? "Dark" : "Day"} right={<Switch aria-label="Dark mode" checked={dark} onCheckedChange={setDark} />} />
+      <SettingRow icon={Layers} label="Glass and blur" sub={theme === "crimson" ? "Crimson Dark is flat only" : glass ? "Glass effect on" : "Flat theme"} onClick={() => void navigate({ to: "/glass" })} />
       <SettingRow icon={SlidersVertical} label="Equalizer" sub={eq.on ? `On • ${eq.preset}` : "Off"} onClick={() => void navigate({ to: "/equalizer" })} />
       <SettingRow icon={Moon} label="Sleep Timer" sub={sleeping ? "On" : "Off"} onClick={() => openSheet({ t: "sleep" })} />
-      <SettingRow icon={Plus} label="Add Songs" sub="Pick audio files from this device" onClick={pickFiles} />
-      <SettingRow icon={FolderPlus} label="Manage Library" sub="See and remove your songs" onClick={() => void navigate({ to: "/library" })} />
+      <SettingRow icon={RefreshCw} label="Rescan Songs" sub="Find songs on this device again" onClick={() => void rescanSongs()} />
+      <SettingRow icon={FolderPlus} label="Manage Library" sub="Rescan and see your songs" onClick={() => void navigate({ to: "/library" })} />
       <SettingRow icon={History} label="Clear History" sub="Forget recently played songs" onClick={clearHistory} />
       <SettingRow icon={RotateCcw} label="Reset App Data" sub="Delete all songs and settings" danger onClick={() => openSheet({ t: "reset" })} />
-      <SettingRow icon={Info} label="About BeeMusic" sub="Version 1.0" onClick={() => openSheet({ t: "about" })} />
+      <SettingRow icon={Info} label="About LoveBee" sub="Version 1.0" onClick={() => openSheet({ t: "about" })} />
     </div>
   );
 }
@@ -186,34 +196,35 @@ export function Library() {
   const songs = useSongs();
   const favs = useBee((s) => s.favourites.length);
   const playlists = useBee((s) => s.playlists.length);
-  const mine = songs.filter((s) => !s.sample);
+  const counts = useBee((s) => s.playCounts);
+  const hist = useBee((s) => s.history.length);
   const links: [string, string, number][] = [
     ["songs", "All songs", songs.length],
     ["favourites", "Favourites", favs],
-    ["most", "Most played", songs.length],
-    ["history", "History", songs.length],
+    ["most", "Most played", Object.keys(counts).length],
+    ["history", "History", hist],
   ];
   return (
     <div>
       <PageHeader title="Library" sub={`${songs.length} songs • ${fmtLong(songs.reduce((a, s) => a + s.duration, 0))}`}>
-        <button type="button" onClick={pickFiles} className="press flex items-center gap-1 rounded-full bg-cta px-3 py-1.5 text-[11px] font-semibold text-cta-foreground shadow">
-          <Plus className="size-3.5" /> Add songs
+        <button type="button" onClick={() => void rescanSongs()} className="press flex items-center gap-1 rounded-full bg-cta px-3 py-1.5 text-[11px] font-semibold text-cta-foreground shadow">
+          <RefreshCw className="size-3.5" /> Rescan
         </button>
       </PageHeader>
       <div className="grid grid-cols-2 gap-2">
-        {links.map(([kind, label]) => (
+        {links.map(([kind, label, n]) => (
           <Link key={kind} to="/list/$kind" params={{ kind }} className="press glass rounded-2xl p-2.5 text-xs font-semibold">
-            {label}
+            {label} ({n})
           </Link>
         ))}
         <Link to="/playlists" className="press glass col-span-2 rounded-2xl p-2.5 text-xs font-semibold">
           Playlists ({playlists})
         </Link>
       </div>
-      <SectionHead title={`My files (${mine.length})`} />
-      <SongList songs={mine} empty="No files added yet. Tap “Add songs” to pick audio files — they are saved in this browser and play offline." />
-      <SectionHead title="Sample songs" />
-      <SongList songs={songs.filter((s) => s.sample)} empty="All sample songs were removed." />
+      <SectionHead title="Folders" />
+      <GroupList type="folders" />
+      <SectionHead title={`Songs (${songs.length})`} />
+      <SongList songs={songs} empty="No songs found on this device yet. Tap Rescan after allowing audio permission." />
     </div>
   );
 }

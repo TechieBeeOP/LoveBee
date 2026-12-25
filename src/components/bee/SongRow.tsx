@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { MoreHorizontal, Pause, Play } from "lucide-react";
 import { fmt } from "@/lib/music/logic";
 import { openSheet, playSongs, toggle, useBee } from "@/lib/music/store";
@@ -5,7 +6,7 @@ import type { Song } from "@/lib/music/types";
 import { cn } from "@/lib/utils";
 import { Cover } from "./Art";
 
-export function PlayToggle({
+export const PlayToggle = memo(function PlayToggle({
   song,
   context,
   className,
@@ -34,9 +35,9 @@ export function PlayToggle({
       {playing ? <Pause className="size-3.5 fill-current" /> : <Play className="size-3.5 fill-current" />}
     </button>
   );
-}
+});
 
-export function SongRow({
+export const SongRow = memo(function SongRow({
   song,
   context,
   sub,
@@ -55,7 +56,12 @@ export function SongRow({
   const compact = theme === "terra";
   return (
     <div
-      className={cn(
+      role="button"
+      tabIndex={0}
+      aria-label={`Play ${song.title}`}
+      onClick={() => (active ? toggle() : playSongs(context, song.id))}
+      onKeyDown={(e) => { if (e.key === "Enter") active ? toggle() : playSongs(context, song.id); }}
+      className={cn("cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_68px]",
         "flex items-center gap-2.5",
         plain ? "border-b border-border/70 py-2" : "glass mb-1.5 rounded-2xl p-1.5 pr-2",
         active && !plain && "ring-1 ring-wave/50",
@@ -105,11 +111,11 @@ export function SongRow({
       <button
         type="button"
         aria-label={`More options for ${song.title}`}
-        onClick={() => openSheet({ t: "song", id: song.id })}
+        onClick={(e) => { e.stopPropagation(); openSheet({ t: "song", id: song.id }); }}
         className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground"
       >
         <MoreHorizontal className="size-4" />
       </button>
     </div>
   );
-}
+});
