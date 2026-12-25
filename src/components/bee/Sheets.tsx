@@ -10,6 +10,7 @@ import {
   ListStart,
   Mic2,
   Moon,
+  Palette,
   Plus,
   Share2,
   SlidersVertical,
@@ -411,12 +412,13 @@ function PlayerMenu() {
   const song = useSongMap().get(id ?? "");
   const navigate = useNavigate();
   if (!id || !song) return <Frame title="Player">{<p className="text-xs">Nothing is playing yet.</p>}</Frame>;
-  const go = (to: "/equalizer" | "/lyrics" | "/queue") => () => {
+  const go = (to: "/equalizer" | "/lyrics" | "/queue" | "/settings") => () => {
     close();
     void navigate({ to });
   };
   return (
     <Frame title={song.title}>
+      <Row icon={Palette} label="Theme" onClick={go("/settings")} />
       <Row icon={ListPlus} label="Add to playlist" onClick={() => openSheet({ t: "addTo", id })} />
       <Row icon={Share2} label="Share" onClick={() => (close(), void shareSong(song))} />
       <Row icon={Moon} label="Sleep timer" onClick={() => openSheet({ t: "sleep" })} />
