@@ -72,15 +72,13 @@ export function exitApp() { void App.exitApp(); }
 /** Solid status bar above the app (never overlays content), icons follow day/dark. */
 export async function applySystemBars(dark: boolean, background = dark ? "#171a21" : "#f6f4ea"): Promise<void> {
   if (!isNative()) return;
-  try {
-    await StatusBar.setOverlaysWebView({ overlay: false });
-    await StatusBar.setBackgroundColor({ color: background });
-    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
-    await StatusBar.show();
-    // Native plugin sets BOTH status + navigation bar to the theme colour
-    // (Capacitor StatusBar alone leaves the nav bar fixed cream/white).
-    await MediaLibrary.setSystemBars({ color: background, darkIcons: !dark });
-  } catch { /* older WebView: workflow Java patch still makes bars transparent */ }
+  // Native first, each step independent: a StatusBar plugin failure must
+  // never block the native bar colours (that left dark bars on light themes).
+  try { await MediaLibrary.setSystemBars({ color: background, darkIcons: !dark }); } catch { /* ignore */ }
+  try { await StatusBar.setOverlaysWebView({ overlay: false }); } catch { /* ignore */ }
+  try { await StatusBar.setBackgroundColor({ color: background }); } catch { /* ignore */ }
+  try { await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light }); } catch { /* ignore */ }
+  try { await StatusBar.show(); } catch { /* ignore */ }
 }
 
 export async function getAudioOutputs(): Promise<AudioOutput[]> {
@@ -127,6 +125,7 @@ export const nativePlayQueue = async (queue: QueueItem[], index: number, repeat:
 };
 export const nativeWebPlayback = (id: string, title: string, artist: string, playing: boolean) =>
   isNative() ? Playback.webPlayback({ id, title, artist, playing }).catch(() => undefined) : Promise.resolve();
+export const nativeResume = () => (isNative() ? Playback.resumePlayback().catch(() => undefined) : Promise.resolve());
 export const nativePause = () => (isNative() ? Playback.pausePlayback().catch(() => undefined) : Promise.resolve());
 export const nativeNext = () => (isNative() ? Playback.nextTrack().catch(() => undefined) : Promise.resolve());
 export const nativePrev = () => (isNative() ? Playback.prevTrack().catch(() => undefined) : Promise.resolve());

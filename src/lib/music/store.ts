@@ -6,7 +6,7 @@ import { dbAll, dbAudio, dbDelete, dbDrop, dbPut, type MetaRec } from "./db";
 import { nextIndex, shuffleKeepFirst } from "./logic";
 import { SAMPLES, SAMPLE_LYRICS, sampleBlob } from "./samples";
 import type { EqState, Playlist, Repeat, Song, SortState, ThemeId } from "./types";
-import { applySystemBars, isNative, nativeNext, nativePause, nativePrev, nativeSeek, nativeSleepEnd, nativeStop, nativeEqualizer, nativeUpdateQueue, nativeUrl, nativeVolume, fileUrl, resolveNativePath, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
+import { applySystemBars, isNative, nativeNext, nativePause, nativePlayQueue, nativeResume, nativePrev, nativeSeek, nativeSleepEnd, nativeStop, nativeEqualizer, nativeUpdateQueue, nativeUrl, nativeVolume, fileUrl, resolveNativePath, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 6000, 12000, 16000];
 export const EQ_LABELS = ["60Hz", "150Hz", "400Hz", "1kHz", "2.4kHz", "6kHz", "12kHz", "16kHz"];
@@ -204,10 +204,10 @@ let bassNode: BiquadFilterNode | null = null;
 let wet: GainNode | null = null;
 const urls = new Map<string, string>();
 let loadToken = 0;
-/* Playback engine: WebView HTMLAudio is PRIMARY for every song (device
-   files via _capacitor_file_ URLs from real paths). The native foreground
-   service only mirrors notification/background state. nativeActive is kept
-   false; the old native-primary path never produced sound on device. */
+/* Playback engine (BeeLoop pattern): device songs (content URI) play in the
+   native foreground service via android.media.MediaPlayer
+   setDataSource(contentUri)+prepareAsync. WebView HTMLAudio only for
+   sample/imported blob songs with no content URI. */
 let nativeActive = false;
 let pendingNativeSeek = 0;
 function queuePayload() {
@@ -231,14 +231,14 @@ function bindNativeEvents() {
   nativeEventsBound = true;
   onPlaybackEvent<PlaybackState>("playbackState", (st) => {
     if (!nativeActive) return;
-    if (st.event === "error") { nativeActive = false; set({ isPlaying: false }); toast.error("Native playback failed, trying again in app."); const id = get().currentId; if (id) void load(id, true); return; }
+    if (st.event?.startsWith("error")) { set({ isPlaying: false }); toast.error(`Playback error: MediaPlayer ${st.event.slice(6)}`); return; }
     syncNativeState(st);
   });
   onPlaybackEvent<{ action: string }>("playbackControl", ({ action }) => {
     if (action === "next") next();
     else if (action === "prev") prev();
-    else if (action === "pause") { audio?.pause(); }
-    else if (action === "play") { void playEl(); }
+    else if (action === "pause") { if (nativeActive) set({ isPlaying: false }); else audio?.pause(); }
+    else if (action === "play") { if (nativeActive) { void nativeResume(); set({ isPlaying: true }); } else void playEl(); }
   });
   onPlaybackEvent<{ id: string; index: number }>("needLoad", ({ id, index }) => {
     nativeActive = false;
@@ -385,7 +385,7 @@ async function playEl() {
   if (!debugToastShown && isNative()) {
     debugToastShown = true;
     const src = a.getAttribute("src") ?? "";
-    toast(`Engine: WebView (${src.includes("_capacitor_file_") ? "file" : src.split(":")[0] || "none"} source)`);
+    toast(`Engine: WebView blob (${src.split(":")[0] || "none"} source)`);
   }
   try {
     await a.play();
@@ -412,9 +412,23 @@ async function load(id: string, autoplay: boolean) {
   const token = ++loadToken;
   const a = el();
   savePosition();
-  nativeActive = false;
   set({ currentId: id, lastSongId: id });
   useClock.setState({ time: 0, duration: findSong(id)?.duration ?? 0 });
+  const song = findSong(id);
+  if (isNative() && song?.uri) {
+    // BeeLoop pattern: native MediaPlayer service, content URI directly.
+    nativeActive = true;
+    a.pause(); a.removeAttribute("src");
+    bindNativeEvents();
+    const ok = await nativePlayQueue(queuePayload(), Math.max(0, get().queue.indexOf(id)), get().repeat, get().volume, autoplay, pendingNativeSeek, get().sleepEnd);
+    pendingNativeSeek = 0;
+    if (token !== loadToken) return;
+    if (!ok) { nativeActive = false; toast.error("Native player could not start."); return; }
+    if (autoplay) { countPlay(id); set({ isPlaying: true }); }
+    updateMediaSession();
+    return;
+  }
+  nativeActive = false;
   const url = await urlFor(id);
   if (token !== loadToken) return;
   if (!url) {
@@ -485,7 +499,7 @@ export function toggle() {
   }
   if (nativeActive) {
     if (s.isPlaying) { void nativePause(); set({ isPlaying: false }); }
-    else { pendingNativeSeek = useClock.getState().time; void load(s.currentId, true); }
+    else { void nativeResume(); set({ isPlaying: true }); }
     return;
   }
   const a = el();
