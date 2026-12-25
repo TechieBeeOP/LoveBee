@@ -11,10 +11,8 @@ import {
   Music,
   Pause,
   Play,
-  Plus,
   Repeat,
   Repeat1,
-  Share,
   Share2,
   Shuffle,
   SkipBack,
@@ -48,14 +46,11 @@ import { Empty } from "./Common";
 import { IconBtn, Track, Wave } from "./Controls";
 
 const STYLE: Record<ThemeId, { play: string; skip: string }> = {
-  teal: { play: "rounded-3xl bg-cta text-cta-foreground", skip: "rounded-2xl glass" },
-  lime: {
-    play: "rounded-full bg-foreground text-background ring-4 ring-primary",
-    skip: "rounded-full bg-foreground/85 text-background",
-  },
-  terra: { play: "rounded-full bg-cta text-cta-foreground", skip: "rounded-full glass" },
-  navy: { play: "rounded-full bg-cta text-cta-foreground", skip: "rounded-2xl glass" },
-  white: { play: "rounded-full bg-primary text-primary-foreground", skip: "rounded-full glass" },
+  teal: { play: "rounded-[28%] bg-cta text-cta-foreground", skip: "rounded-[28%] glass" },
+  lime: { play: "rounded-[28%] bg-cta text-cta-foreground", skip: "rounded-[28%] glass" },
+  terra: { play: "rounded-[28%] bg-cta text-cta-foreground", skip: "rounded-[28%] glass" },
+  navy: { play: "rounded-[28%] bg-cta text-cta-foreground", skip: "rounded-[28%] glass" },
+  white: { play: "rounded-[28%] bg-cta text-cta-foreground", skip: "rounded-[28%] glass" },
 };
 
 function Toggle({
@@ -75,7 +70,7 @@ function Toggle({
       aria-label={label}
       aria-pressed={on}
       onClick={onClick}
-      className={cn("press relative grid size-9 place-items-center rounded-full", on ? "text-link" : "text-foreground/70")}
+      className={cn("press relative grid size-11 place-items-center rounded-full", on ? "text-link" : "text-foreground/80")}
     >
       {children}
       {on && <span className="absolute bottom-0 size-1 rounded-full bg-current" />}
@@ -105,19 +100,22 @@ export function Player() {
   const lime = theme === "lime";
 
   const top = (
-    <div className="flex items-center justify-between">
-      <IconBtn label="Back to Home" onClick={() => void navigate({ to: "/" })}>
-        {theme === "terra" ? <ChevronLeft className="size-4" /> : <ChevronDown className="size-4" />}
+    <div className="flex items-center justify-between gap-3">
+      <IconBtn className="size-11" label="Back to Home" onClick={() => void navigate({ to: "/" })}>
+        {theme === "terra" ? <ChevronLeft className="size-5" /> : <ChevronDown className="size-5" />}
       </IconBtn>
       <button
         type="button"
         onClick={() => openSheet({ t: "output" })}
-        className="press glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold"
+        className="press glass flex flex-col items-center rounded-full px-5 py-1.5 leading-tight"
       >
-        <Volume2 className="size-3.5 text-link" /> Phone speaker
+        <span className="text-[9px] font-bold tracking-[0.18em] text-link">NOW PLAYING</span>
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+          <Volume2 className="size-4 text-link" /> Phone speaker
+        </span>
       </button>
-      <IconBtn label="Player menu" onClick={() => openSheet({ t: "playerMenu" })}>
-        <MoreHorizontal className="size-4" />
+      <IconBtn className="size-11" label="Player menu" onClick={() => openSheet({ t: "playerMenu" })}>
+        <MoreHorizontal className="size-5" />
       </IconBtn>
     </div>
   );
@@ -142,12 +140,12 @@ export function Player() {
   const firstLine = lyrics ? parseLyrics(lyrics).lines[0]?.text : undefined;
 
   const heart = (
-    <IconBtn label={fav ? "Remove from favourites" : "Add to favourites"} onClick={() => toggleFav(song.id)}>
-      <Heart className={cn("size-4", fav && "fill-current text-link")} />
+    <IconBtn className="size-11" label={fav ? "Remove from favourites" : "Add to favourites"} onClick={() => toggleFav(song.id)}>
+      <Heart className={cn("size-5", fav && "fill-current text-link")} />
     </IconBtn>
   );
   const meta = (
-    <p className={cn("mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground", !lime && !white && "justify-center")}>
+    <p className="mt-1 flex flex-wrap items-center justify-center gap-x-1.5 text-[13px] text-muted-foreground">
       <span className="truncate">{song.artist}</span>•<span className="truncate">{song.album}</span>•
       <span className={cn("font-semibold", lime && "rounded-full bg-tag px-1.5 py-px text-tag-foreground")}>
         {white ? "MUSIC" : "DOWNLOAD"}
@@ -156,124 +154,130 @@ export function Player() {
   );
 
   const volumeRow = (
-    <div className="mt-3 flex items-center gap-2.5">
+    <div className="mt-4 flex items-center gap-3 px-1">
       <button type="button" aria-label="Mute" onClick={() => setVolume(0)} className="shrink-0">
-        <Volume1 className="size-4" />
+        <Volume1 className="size-5" />
       </button>
       <Track label="Volume" value={volume} onChange={setVolume} />
       <button type="button" aria-label="Full volume" onClick={() => setVolume(1)} className="shrink-0">
-        <Volume2 className="size-4" />
+        <Volume2 className="size-5" />
       </button>
     </div>
   );
   const controls = (
-    <div className="mt-3 flex items-center justify-between">
+    <div className="mt-4 flex items-center justify-between px-1">
       <Toggle label="Shuffle" on={shuffle} onClick={toggleShuffle}>
-        <Shuffle className="size-[18px]" />
+        <Shuffle className="size-6" />
       </Toggle>
-      <button type="button" aria-label="Previous song" onClick={prev} className={cn("press grid size-12 place-items-center", st.skip)}>
-        <SkipBack className="size-5 fill-current" />
+      <button type="button" aria-label="Previous song" onClick={prev} className={cn("press grid size-16 place-items-center shadow-lg", st.skip)}>
+        <SkipBack className="size-7 fill-current" />
       </button>
       <button
         type="button"
         aria-label={playing ? "Pause" : "Play"}
         onClick={toggle}
-        className={cn("press grid size-16 place-items-center shadow-lg", st.play)}
+        className={cn("press grid size-20 place-items-center shadow-xl", st.play)}
       >
-        {playing ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
+        {playing ? <Pause className="size-8 fill-current" /> : <Play className="size-8 fill-current" />}
       </button>
-      <button type="button" aria-label="Next song" onClick={next} className={cn("press grid size-12 place-items-center", st.skip)}>
-        <SkipForward className="size-5 fill-current" />
+      <button type="button" aria-label="Next song" onClick={next} className={cn("press grid size-16 place-items-center shadow-lg", st.skip)}>
+        <SkipForward className="size-7 fill-current" />
       </button>
       <Toggle
         label={repeat === "off" ? "Repeat off" : repeat === "all" ? "Repeat all" : "Repeat one"}
         on={repeat !== "off"}
         onClick={cycleRepeat}
       >
-        {repeat === "one" ? <Repeat1 className="size-[18px]" /> : <Repeat className="size-[18px]" />}
+        {repeat === "one" ? <Repeat1 className="size-6" /> : <Repeat className="size-6" />}
       </Toggle>
     </div>
   );
 
-  const tile = "press glass flex flex-col items-center gap-1 rounded-2xl px-1 py-2.5 text-[11px] font-semibold";
+  const tile = "press glass flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-4 text-[13px] font-semibold";
   const status = (t: string) => theme === "navy" && <span className="text-[9px] font-medium text-link">{t}</span>;
   const action = (key: ActionKey) => {
     switch (key) {
       case "sleep":
         return (
           <button key={key} type="button" className={tile} onClick={() => openSheet({ t: "sleep" })}>
-            <Moon className="size-5" /> Sleep {status(sleeping ? "On" : "Off")}
+            <Moon className="size-6" /> Sleep {status(sleeping ? "On" : "Off")}
           </button>
         );
       case "eq":
         return (
           <Link key={key} to="/equalizer" className={tile}>
-            <SlidersVertical className="size-5" /> Equalizer {status(eqOn ? "On" : "Off")}
+            <SlidersVertical className="size-6" /> Equalizer {status(eqOn ? "On" : "Off")}
           </Link>
         );
       case "lyrics":
         return (
           <Link key={key} to="/lyrics" className={tile}>
-            <Mic2 className="size-5" /> Lyrics
+            <Mic2 className="size-6" /> Lyrics
           </Link>
         );
       case "share":
         return (
           <button key={key} type="button" className={tile} onClick={() => void shareSong(song)}>
-            <Share2 className="size-5" /> Share {status("Send")}
+            <Share2 className="size-6" /> Share {status("Send")}
           </button>
         );
       case "queue":
         return (
           <Link key={key} to="/queue" className={tile}>
-            <ListMusic className="size-5" /> Queue {status(`${queue.length} songs`)}
+            <ListMusic className="size-6" /> Queue {status(`${queue.length} songs`)}
           </Link>
         );
     }
   };
 
+  const pills = [song.genre, song.folder, queue.length > 1 ? `${queue.length} songs` : ""].filter(
+    (x) => x && x !== "Unknown",
+  );
+
   return (
-    <div>
-      {top}
-      <div
-        className={cn(
-          "glass mx-auto mt-4 p-2",
-          white ? "aspect-square w-full max-w-64 rounded-3xl p-0" : "size-52 rounded-full",
-        )}
-      >
-        <Cover song={song} big className={cn("size-full", white ? "rounded-3xl" : "rounded-full")} />
+    <div className="relative flex min-h-full flex-col">
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-0 overflow-hidden">
+        <div className="absolute -left-24 top-16 size-72 rounded-full blur-3xl" style={{ background: "var(--blob-a)" }} />
+        <div className="absolute -right-20 top-40 size-72 rounded-full blur-3xl" style={{ background: "var(--blob-b)" }} />
+        <div className="absolute -left-20 bottom-24 size-64 rounded-full blur-3xl" style={{ background: "var(--blob-b)" }} />
+        <div className="absolute -right-24 bottom-0 size-64 rounded-full blur-3xl" style={{ background: "var(--blob-a)" }} />
       </div>
+      <div className="relative">{top}</div>
 
-      <div className={cn("mt-4", lime || white ? "flex items-start justify-between gap-2" : "relative text-center")}>
-        <div className="min-w-0 flex-1">
-          {lime && (
-            <span className="glass mb-1 inline-block rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide">
-              NOW PLAYING
-            </span>
-          )}
-          <h1 className={cn("truncate text-lg font-bold leading-tight", !lime && !white && "px-10")}>{song.title}</h1>
-          {meta}
+      <div className="relative grid flex-1 place-items-center py-5">
+        <div
+          className="glass rounded-full p-2.5 shadow-2xl"
+          style={{ width: "min(82vw, 38dvh, 350px)", aspectRatio: "1" }}
+        >
+          <Cover song={song} big className="size-full rounded-full shadow-inner" />
         </div>
-        {white ? (
-          <div className="flex gap-1.5">
-            <IconBtn label="Add to playlist" onClick={() => openSheet({ t: "addTo", id: song.id })}>
-              <Plus className="size-4" />
-            </IconBtn>
-            <IconBtn label="Share" onClick={() => void shareSong(song)}>
-              <Share className="size-4" />
-            </IconBtn>
-            {heart}
+      </div>
+
+      <div className="relative text-center">
+        <h1 className="truncate px-12 text-[28px] font-extrabold leading-tight tracking-tight">{song.title}</h1>
+        {meta}
+        <div className="absolute right-0 top-1">{heart}</div>
+        {pills.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+            {pills.map((x, i) => (
+              <span
+                key={`${x}${i}`}
+                className={
+                  i === 0
+                    ? "rounded-full bg-tag px-3 py-1 text-[11px] font-bold text-tag-foreground"
+                    : "glass rounded-full px-3 py-1 text-[11px] font-semibold text-muted-foreground"
+                }
+              >
+                {x}
+              </span>
+            ))}
           </div>
-        ) : lime ? (
-          heart
-        ) : (
-          <div className="absolute right-0 top-0">{heart}</div>
         )}
       </div>
 
-      <div className="mt-3">
-        {white ? <Track label="Seek" value={frac} onChange={seek} /> : <Wave seed={song.id} value={frac} onChange={seek} />}
-        <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-muted-foreground">
+      <div className="relative mt-4">
+        <Wave seed={song.id} value={frac} onChange={seek} bars={64} className="h-16" />
+        <div className="mt-1 flex justify-between text-xs tabular-nums text-muted-foreground">
           <span>{fmt(time)}</span>
           <span>{fmt(duration)}</span>
         </div>
@@ -291,10 +295,10 @@ export function Player() {
         </>
       )}
 
-      {def.actions.length > 0 && <div className="mt-3 grid grid-cols-4 gap-2">{def.actions.map(action)}</div>}
+      {def.actions.length > 0 && <div className="relative mt-4 grid grid-cols-4 gap-2.5">{def.actions.map(action)}</div>}
 
       {def.extra === "upnext" && (
-        <Link to="/queue" className="press glass mt-2.5 flex items-center gap-2 rounded-2xl p-2.5">
+        <Link to="/queue" className="press glass relative mt-3 flex items-center gap-3 rounded-3xl p-4">
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold">Up Next</div>
             <div className="truncate text-xs">{upNext[0]?.title ?? "Queue is empty"}</div>
@@ -307,19 +311,19 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsCard" && (
-        <Link to="/lyrics" className="press glass mt-2.5 flex items-center gap-2.5 rounded-2xl p-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-card text-link">
+        <Link to="/lyrics" className="press glass relative mt-3 flex items-center gap-3 rounded-3xl p-4">
+          <span className="glass grid size-11 shrink-0 place-items-center rounded-2xl text-link">
             <Music className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold">Lyrics</span>
-            <span className="block truncate text-[11px] text-muted-foreground">{firstLine ?? "Tap to add lyrics"}</span>
+            <span className="block text-sm font-bold">Lyrics</span>
+            <span className="block truncate text-xs text-muted-foreground">{firstLine ?? "Tap to add lyrics"}</span>
           </span>
-          <ChevronRight className="size-4 text-link" />
+          <ChevronRight className="size-5 text-link" />
         </Link>
       )}
       {def.extra === "lyricsPill" && (
-        <div className="mt-2.5 flex justify-center">
+        <div className="relative mt-3 flex justify-center">
           <Link to="/lyrics" className="press glass flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
             <Music className="size-3.5" /> Lyrics <ChevronRight className="size-3.5 text-link" />
           </Link>

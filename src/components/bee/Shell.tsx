@@ -1,4 +1,4 @@
-import { Link, linkOptions, useNavigate, useRouterState, type LinkProps } from "@tanstack/react-router";
+import { Link, linkOptions, useNavigate, useRouter, useRouterState, type LinkProps } from "@tanstack/react-router";
 import {
   Bookmark,
   Compass,
@@ -32,6 +32,8 @@ import {
   useCurrent,
 } from "@/lib/music/store";
 import { THEMES, type NavKey } from "@/lib/music/themes";
+import { exitApp, onBackButton } from "@/lib/music/native";
+import { openSheet } from "@/lib/music/store";
 import { cn } from "@/lib/utils";
 import { BeeLogo, Cover } from "./Art";
 import { Track } from "./Controls";
@@ -168,10 +170,21 @@ const FULL = ["/player", "/equalizer", "/lyrics", "/queue"];
 
 export function Shell({ children }: { children: ReactNode }) {
   const ready = useBee((s) => s.ready);
+  const sheet = useBee((s) => s.sheet);
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const router = useRouter();
   useEffect(() => {
     void initBee();
   }, []);
+  useEffect(
+    () =>
+      onBackButton(() => {
+        if (sheet) openSheet(null);
+        else if (path !== "/") { if (window.history.length > 1) router.history.back(); else void router.navigate({ to: "/" }); }
+        else exitApp();
+      }),
+    [sheet, path, router],
+  );
   return (
     <div className="min-h-dvh bg-muted">
       <div className="relative mx-auto flex h-dvh max-w-[430px] flex-col overflow-hidden bg-background shadow-2xl">
@@ -182,9 +195,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         {ready ? (
           <>
-            <main className="no-scrollbar relative flex-1 overflow-y-auto px-4 pb-3 pt-4">{children}</main>
-            <div className="relative px-3 pb-2">
-              <MiniPlayer onPlayer={path === "/player"} />
+            <main className="no-scrollbar relative flex-1 overflow-y-auto px-4 pb-3" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}>{children}</main>
+            <div className="relative px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.5rem)" }}>
+              {path !== "/player" && <MiniPlayer onPlayer={false} />}
               {!FULL.includes(path) && <BottomNav path={path} />}
             </div>
             <Sheets />
