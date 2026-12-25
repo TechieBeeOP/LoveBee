@@ -416,7 +416,7 @@ html:not(.glass-on) .backdrop-blur-xl {
 }
 
 /* Edge-to-edge safe areas (status / navigation bars are transparent). */
-.safe-top { padding-top: calc(env(safe-area-inset-top, 0px) + 1rem); }
+.safe-top { padding-top: calc(max(env(safe-area-inset-top, 0px), 28px) + 1rem); }
 .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
 
 /* ---------- Performance (glass effect values untouched) ---------- */
