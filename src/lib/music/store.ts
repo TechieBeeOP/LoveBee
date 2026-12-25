@@ -224,7 +224,7 @@ function syncNativeState(st: PlaybackState) {
     set({ currentId: st.id, lastSongId: st.id, qi: Math.max(0, s.queue.indexOf(st.id)) });
   }
   set({ isPlaying: st.playing });
-  useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || 0 });
+  useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || useClock.getState().duration || 0 });
 }
 function startNativePoll() {
   if (nativePoll) return;
@@ -377,7 +377,10 @@ async function playEl() {
   try {
     await el().play();
   } catch (e) {
-    if (e instanceof Error && e.name !== "AbortError") toast.error("This song could not be played.");
+    if (e instanceof Error && e.name !== "AbortError") {
+      const mediaErr = el().error;
+      toast.error(`This song could not be played (${e.name}${mediaErr ? `, media ${mediaErr.code}` : ""}).`);
+    }
   }
 }
 
@@ -408,23 +411,33 @@ async function load(id: string, autoplay: boolean) {
     set({ isPlaying: autoplay });
     startNativePoll();
     if (autoplay) {
-      // Verify the native engine actually started; if the service/plugin
-      // failed silently, fall back to WebView playback of the same file so
-      // the song still plays instead of sitting at 0:00.
+      // Verify native playback by POSITION ADVANCING over two samples.
+      // A stuck engine can report playing=true at 0:00 forever (seen with
+      // FLAC on some devices) — that must fall back to WebView playback.
+      const fallbackToWeb = async () => {
+        if (token !== loadToken || !nativeActive || get().currentId !== id) return;
+        nativeActive = false;
+        nativeFailedFor = id;
+        void nativeStop();
+        const u = await urlFor(id);
+        if (!u || get().currentId !== id || !get().isPlaying) return;
+        a.src = u;
+        a.load();
+        if (pos > 0) { try { a.currentTime = pos; } catch { /* seek after metadata */ } }
+        await playEl();
+      };
       setTimeout(() => {
         if (token !== loadToken || !nativeActive || get().currentId !== id) return;
-        void nativePlaybackState().then(async (st) => {
-          const ok = started && st?.running && st.id === id && (st.playing || st.position > 0);
-          if (ok) return;
-          nativeActive = false;
-          nativeFailedFor = id;
-          void nativeStop();
-          const u = await urlFor(id);
-          if (!u || get().currentId !== id) return;
-          if (!get().isPlaying) return;
-          a.src = u;
-          if (pos > 0) a.currentTime = pos;
-          await playEl();
+        void nativePlaybackState().then((st1) => {
+          if (!started || !st1?.running || st1.id !== id) { void fallbackToWeb(); return; }
+          const p1 = st1.position;
+          setTimeout(() => {
+            if (token !== loadToken || !nativeActive || get().currentId !== id) return;
+            void nativePlaybackState().then((st2) => {
+              const advancing = !!st2?.running && st2.id === id && st2.playing && st2.position > p1 + 0.3;
+              if (!advancing && get().isPlaying) void fallbackToWeb();
+            });
+          }, 1200);
         });
       }, 1500);
     }

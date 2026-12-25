@@ -48,13 +48,14 @@ export function onBackButton(handler: () => void): () => void {
 }
 export function exitApp() { void App.exitApp(); }
 
-/** Edge-to-edge: transparent status bar over the app, icons follow day/dark. */
+/** Solid status bar above the app (never overlays content), icons follow day/dark. */
 export async function applySystemBars(dark: boolean, background = dark ? "#171a21" : "#f6f4ea"): Promise<void> {
   if (!isNative()) return;
   try {
     await StatusBar.setOverlaysWebView({ overlay: false });
     await StatusBar.setBackgroundColor({ color: background });
     await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
+    await StatusBar.show();
   } catch { /* older WebView: workflow Java patch still makes bars transparent */ }
 }
 
