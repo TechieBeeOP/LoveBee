@@ -43,8 +43,8 @@ const FEATURED: Record<ThemeId, { tag: string; title: string; sub: string }> = {
   lime: { tag: "FEATURED • NEW RELEASE", title: "Feel the Beat All Day Long", sub: "Curated hits, fresh albums and top charts." },
   terra: { tag: "FEATURED • TOP MIX", title: "Evening Chill Mix", sub: "Relaxing beats for your night" },
   teal: { tag: "FEATURED PLAYLIST", title: "Golden Hour Vibes", sub: "Chill Beats for Your Day" },
-  navy: { tag: "FEATURED ★", title: "Golden Hour Vibes", sub: "BeeMusic Picks" },
-  white: { tag: "FEATURED", title: "Golden Hour Vibes", sub: "BeeMusic Picks" },
+  navy: { tag: "FEATURED ★", title: "Golden Hour Vibes", sub: "LoveBee Picks" },
+  white: { tag: "FEATURED", title: "Golden Hour Vibes", sub: "LoveBee Picks" },
   beige: { tag: "FEATURED • TOP MIX", title: "Evening Chill Mix", sub: "Relaxing beats for your night" },
   crimson: { tag: "FEATURED", title: "Sweet but Psycho", sub: "The hit you can't stop playing" },
   universal: { tag: "FOR YOU", title: "Golden Hour", sub: "Your daily loop" },
@@ -321,7 +321,7 @@ export function PlaylistCards({ grid = false }: { grid?: boolean }) {
               </div>
             )}
             <div className="mt-1 truncate px-0.5 text-xs font-semibold">{p.name}</div>
-            <div className="px-0.5 text-[10px] text-muted-foreground">{p.songIds.length} songs</div>
+            <div className="px-0.5 text-[10px] text-muted-foreground">{p.songIds.filter((id) => map.has(id)).length} songs</div>
           </Link>
         );
       })}
@@ -483,7 +483,7 @@ export function Home() {
         <PlaylistCards />
       </>
     );
-  } else if (theme === "terra" || theme === "beige") {
+  } else if (theme === "terra") {
     body = (
       <>
         <Featured songs={featured} playlist={featuredPl} />

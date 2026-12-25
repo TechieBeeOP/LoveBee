@@ -20,7 +20,7 @@ export function Lyrics() {
   const activeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    setEditing(false);
+    setEditing(false); setDraft("");
   }, [song?.id]);
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });

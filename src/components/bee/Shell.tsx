@@ -182,6 +182,9 @@ const FULL = ["/player", "/equalizer", "/lyrics", "/queue"];
 
 export function Shell({ children }: { children: ReactNode }) {
   const ready = useBee((s) => s.ready);
+  const theme = useBee((s) => s.theme);
+  const dark = useBee((s) => s.dark);
+  const glass = useBee((s) => s.glass);
   const sheet = useBee((s) => s.sheet);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
@@ -198,7 +201,7 @@ export function Shell({ children }: { children: ReactNode }) {
     [sheet, path, router],
   );
   return (
-    <div className="min-h-dvh bg-muted">
+    <div data-theme={theme} className={cn("min-h-dvh bg-muted text-foreground", dark && "dark", glass && theme !== "crimson" && "glass-on")}>
       <div className="relative mx-auto flex h-dvh max-w-[430px] flex-col overflow-hidden bg-background shadow-2xl">
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -left-20 -top-16 size-64 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-a), transparent)" }} />
@@ -207,7 +210,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         {ready ? (
           <>
-            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}>{children}</main>
+            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "0.75rem" }}>{children}</main>
             <div className="relative px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.5rem)" }}>
               {path !== "/player" && <MiniPlayer onPlayer={false} />}
               {!FULL.includes(path) && <BottomNav path={path} />}

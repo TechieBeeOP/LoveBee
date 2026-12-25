@@ -92,15 +92,15 @@ function ProgressSection({ songId, kind, lime }: { songId: string; kind: string;
   const { time, duration } = useClock();
   const frac = duration > 0 ? time / duration : 0;
   return (
-    <div className="relative mt-4">
+    <div className="relative mt-2">
       {kind === "waveThick" ? (
-        <Wave seed={songId} value={frac} onChange={seek} bars={40} variant="thick" className="h-16" />
+        <Wave seed={songId} value={frac} onChange={seek} bars={40} variant="thick" className="h-11" />
       ) : kind === "dots" ? (
-        <Dots value={frac} onChange={seek} className="h-16" />
+        <Dots value={frac} onChange={seek} className="h-11" />
       ) : kind === "eq" ? (
-        <Wave seed={songId} value={frac} onChange={seek} bars={56} variant="eq" className="h-16" />
+        <Wave seed={songId} value={frac} onChange={seek} bars={56} variant="eq" className="h-11" />
       ) : kind === "wave" ? (
-        <Wave seed={songId} value={frac} onChange={seek} bars={64} className="h-16" />
+        <Wave seed={songId} value={frac} onChange={seek} bars={64} className="h-11" />
       ) : (
         <Track label="Song progress" value={frac} onChange={seek} className="h-8" />
       )}
@@ -115,7 +115,7 @@ function ProgressSection({ songId, kind, lime }: { songId: string; kind: string;
 function VolumeRow({ variant }: { variant: "standard" | "pill" | "thin" }) {
   const volume = useBee((s) => s.volume);
   return (
-    <div className="mt-4 flex items-center gap-3 px-1">
+    <div className="mt-2 flex items-center gap-3 px-1">
       <button type="button" aria-label="Mute" onClick={() => setVolume(0)} className="shrink-0">
         <Volume1 className="size-5" />
       </button>
@@ -243,30 +243,30 @@ export function Player() {
   const meta = (
     <p className="mt-1 flex flex-wrap items-center justify-center gap-x-1.5 text-[13px] text-muted-foreground">
       <span className="truncate">{song.artist}</span>•<span className="truncate">{song.album}</span>•
-      <button type="button" onClick={() => openSheet({ t: "addTo", id: song.id })} className={cn("press font-semibold", lime && "rounded-full bg-tag px-1.5 py-px text-tag-foreground")}>
+      <span className={cn("font-semibold", lime && "rounded-full bg-tag px-1.5 py-px text-tag-foreground")}>
         {(song.genre && song.genre !== "Unknown" ? song.genre : "Music").toUpperCase()}
-      </button>
+      </span>
     </p>
   );
 
   const volumeRow = <VolumeRow variant={def.volume} />;
   const controls = (
-    <div className="mt-4 flex items-center justify-between px-1">
+    <div className="mt-2 flex items-center justify-between px-1">
       <Toggle label="Shuffle" on={shuffle} onClick={toggleShuffle}>
         <Shuffle className="size-6" />
       </Toggle>
-      <button type="button" aria-label="Previous song" onClick={prev} className={cn("press grid size-16 place-items-center shadow-lg", st.skip)}>
+      <button type="button" aria-label="Previous song" onClick={prev} className={cn("press grid size-14 place-items-center shadow-lg", st.skip)}>
         <SkipBack className="size-7 fill-current" />
       </button>
       <button
         type="button"
         aria-label={playing ? "Pause" : "Play"}
         onClick={toggle}
-        className={cn("press grid size-20 place-items-center shadow-xl", st.play)}
+        className={cn("press grid size-[68px] place-items-center shadow-xl", st.play)}
       >
         {playing ? <Pause className="size-8 fill-current" /> : <Play className="size-8 fill-current" />}
       </button>
-      <button type="button" aria-label="Next song" onClick={next} className={cn("press grid size-16 place-items-center shadow-lg", st.skip)}>
+      <button type="button" aria-label="Next song" onClick={next} className={cn("press grid size-14 place-items-center shadow-lg", st.skip)}>
         <SkipForward className="size-7 fill-current" />
       </button>
       <Toggle
@@ -279,7 +279,7 @@ export function Player() {
     </div>
   );
 
-  const tile = def.actionStyle === "circle" ? "press flex flex-col items-center justify-center gap-1.5 text-[12px] font-semibold [&>svg]:glass [&>svg]:size-16 [&>svg]:rounded-full [&>svg]:p-5" : "press glass flex flex-col items-center justify-center gap-1.5 rounded-3xl px-1 py-4 text-[13px] font-semibold";
+  const tile = def.actionStyle === "circle" ? "press flex flex-col items-center justify-center gap-1.5 text-[12px] font-semibold [&>svg]:glass [&>svg]:size-12 [&>svg]:rounded-full [&>svg]:p-3.5" : "press glass flex flex-col items-center justify-center gap-1 rounded-3xl px-1 py-2.5 text-[12px] font-semibold";
   const status = (t: string) => (theme === "navy" || theme === "universal") && <span className="text-[9px] font-medium text-link">{t}</span>;
   const action = (key: ActionKey) => {
     switch (key) {
@@ -338,10 +338,10 @@ export function Player() {
       </div>
       <div className="relative">{top}</div>
 
-      <div data-artwork className="relative grid flex-1 place-items-center py-5">
+      <div data-artwork className="relative grid flex-1 place-items-center py-2">
         {def.artwork === "fade" ? (
           /* Terracotta: wide artwork, clear at the top, bottom fading into the background */
-          <div className="relative w-full" style={{ aspectRatio: "4 / 3" }}>
+          <div className="relative w-full" style={{ aspectRatio: "4 / 3", maxHeight: "31dvh" }}>
             <Cover
               song={song}
               big
@@ -350,7 +350,7 @@ export function Player() {
           </div>
         ) : def.artwork === "rectangle" ? (
           /* Navy Coral: wide rounded-rectangle artwork with a glass border */
-          <div className="glass w-full rounded-[34px] p-2 shadow-2xl" style={{ aspectRatio: "4 / 3" }}>
+          <div className="glass w-full rounded-[34px] p-2 shadow-2xl" style={{ aspectRatio: "4 / 3", maxHeight: "31dvh" }}>
             <Cover song={song} big className="size-full rounded-[27px] shadow-inner" />
           </div>
         ) : lime ? (
@@ -358,7 +358,7 @@ export function Player() {
           <div
             className="relative rounded-full p-[11px]"
             style={{
-              width: "min(82vw, 38dvh, 350px)",
+              width: "min(74vw, 31dvh, 310px)",
               aspectRatio: "1",
               background:
                 "linear-gradient(145deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.08) 38%, rgb(197 241 53 / 0.18) 72%, rgb(255 255 255 / 0.4))",
@@ -374,18 +374,18 @@ export function Player() {
             <Cover song={song} big className="relative size-full rounded-full shadow-inner ring-1 ring-white/70" />
           </div>
         ) : (
-          <div className={cn("glass p-2.5 shadow-2xl", def.artwork === "circle" ? "rounded-full" : "rounded-[28px] w-full")} style={def.artwork === "circle" ? { width: "min(82vw, 38dvh, 350px)", aspectRatio: "1" } : { aspectRatio: "1" }}>
+          <div className={cn("glass p-2.5 shadow-2xl", def.artwork === "circle" ? "rounded-full" : "rounded-[28px]")} style={def.artwork === "circle" ? { width: "min(74vw, 31dvh, 310px)", aspectRatio: "1" } : { width: "min(100%, 31dvh)", aspectRatio: "1" }}>
             <Cover song={song} big className={cn("size-full shadow-inner", def.artwork === "circle" ? "rounded-full" : "rounded-[22px]")} />
           </div>
         )}
       </div>
 
       <div className="relative text-center">
-        <h1 className="truncate px-12 text-[28px] font-extrabold leading-tight tracking-tight">{song.title}</h1>
+        <h1 className="truncate px-12 text-[24px] font-extrabold leading-tight tracking-tight">{song.title}</h1>
         {meta}
         <div className="absolute right-0 top-1">{heart}</div>
         {pills.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
             {pills.map((x, i) => (
               <span
                 key={`${x}${i}`}
@@ -416,10 +416,10 @@ export function Player() {
         </>
       )}
 
-      {def.actions.length > 0 && <div className="relative mt-4 grid grid-cols-4 gap-2.5">{def.actions.map(action)}</div>}
+      {def.actions.length > 0 && <div className="relative mt-2.5 grid grid-cols-4 gap-2">{def.actions.map(action)}</div>}
 
       {def.extra === "upnext" && (
-        <Link to="/queue" className="press glass relative mt-3 flex items-center gap-3 rounded-3xl p-4">
+        <Link to="/queue" className="press glass relative mt-2 flex items-center gap-3 rounded-3xl p-3">
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold">Up Next</div>
             <div className="truncate text-xs">{upNext[0]?.title ?? "Queue is empty"}</div>
@@ -432,7 +432,7 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsCard" && (
-        <Link to="/lyrics" className="press glass relative mt-3 flex items-center gap-3 rounded-3xl p-4">
+        <Link to="/lyrics" className="press glass relative mt-2 flex items-center gap-3 rounded-3xl p-3">
           <span className="glass grid size-11 shrink-0 place-items-center rounded-2xl text-link">
             <Music className="size-4" />
           </span>
@@ -444,7 +444,7 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsPill" && (
-        <div className="relative mt-3 flex justify-center">
+        <div className="relative mt-2 flex justify-center">
           <Link to="/lyrics" className="press glass flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
             <Music className="size-3.5" /> Lyrics <ChevronRight className="size-3.5 text-link" />
           </Link>

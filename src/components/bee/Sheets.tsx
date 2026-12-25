@@ -31,6 +31,7 @@ import { getAudioOutputs, isNative, setAudioOutput, type AudioOutput } from "@/l
 import { fmt } from "@/lib/music/logic";
 import {
   addToPlaylist,
+  removeFromPlaylist,
   addToQueue,
   createPlaylist,
   openSheet,
@@ -143,8 +144,8 @@ function AddToSheet({ id }: { id: string }) {
           label={`${p.name} (${p.songIds.length})`}
           on={p.songIds.includes(id)}
           onClick={() => {
-            addToPlaylist(p.id, id);
-            toast.success(`Added to ${p.name}`);
+            if (p.songIds.includes(id)) { removeFromPlaylist(p.id, id); toast.success(`Removed from ${p.name}`); }
+            else { addToPlaylist(p.id, id); toast.success(`Added to ${p.name}`); }
             close();
           }}
         />
@@ -194,10 +195,11 @@ function PickSheet({ id }: { id: string }) {
   const songs = useSongs();
   const pl = useBee((s) => s.playlists.find((p) => p.id === id));
   const [sel, setSel] = useState<string[]>(pl?.songIds ?? []);
+  const [shown, setShown] = useState(120);
   if (!pl) return null;
   return (
     <Frame title={`Songs in ${pl.name}`}>
-      {songs.map((s) => {
+      {songs.slice(0, shown).map((s) => {
         const on = sel.includes(s.id);
         return (
           <button
@@ -219,6 +221,7 @@ function PickSheet({ id }: { id: string }) {
           </button>
         );
       })}
+      {shown < songs.length && <button type="button" className={primaryBtn} onClick={() => setShown((n) => n + 200)}>Show more songs</button>}
       <button
         type="button"
         className={primaryBtn}
@@ -285,7 +288,7 @@ function InfoSheet({ id }: { id: string }) {
     ["Genre", song.genre],
     ["Length", fmt(song.duration)],
     ["Plays", String(plays)],
-    ["Source", "This device"],
+    ["Source", song.uri ? "This device" : song.sample ? "Sample" : "Imported"],
   ];
   return (
     <Frame title="Song info">
@@ -442,7 +445,7 @@ function OutputSheet() {
   const [note, setNote] = useState("");
   const load = () =>
     getAudioOutputs().then(setOuts).catch(() => setOuts([]));
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); const iv = setInterval(() => void load(), 3000); return () => clearInterval(iv); }, []);
   const pick = async (o: AudioOutput) => {
     if (!isNative()) { setNote("Output switching works in the Android app."); return; }
     setBusy(o.id);

@@ -79,7 +79,7 @@ export function GlassSettings() {
     const id = setInterval(tick, 30000);
     return () => clearInterval(id);
   }, []);
-  const set = (key: keyof GlassFx) => (v: number) => setGlassFx({ [key]: v });
+  const set = (key: keyof GlassFx) => (v: number) => { if (theme !== "crimson" && !glass) setGlass(true); setGlassFx({ [key]: v }); };
   return (
     <div>
       <PageHeader title="Glass and blur" />
@@ -112,7 +112,7 @@ export function GlassSettings() {
             {theme === "crimson" ? "Crimson Dark is flat only" : glass ? "On" : "Off"}
           </span>
         </span>
-        <Switch aria-label="Glass effect" checked={glass} onCheckedChange={setGlass} />
+        <Switch aria-label="Glass effect" checked={glass && theme !== "crimson"} disabled={theme === "crimson"} onCheckedChange={setGlass} />
       </div>
 
       <SectionHead title="Widgets" />

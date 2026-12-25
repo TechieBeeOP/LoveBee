@@ -51,7 +51,7 @@ export function Equalizer() {
                     onChange={(v) => {
                       const gains = [...eq.gains];
                       gains[i] = Math.round(v * RANGE * 2 - RANGE);
-                      setEq({ gains, preset: "Custom", on: true });
+                      setEq({ gains, preset: "Custom" });
                     }}
                   />
                 </div>
@@ -75,7 +75,7 @@ export function Equalizer() {
               <span>{label}</span>
               <span className="tabular-nums text-muted-foreground">{eq[key]}%</span>
             </div>
-            <Track label={label} value={eq[key] / 100} onChange={(v) => setEq({ [key]: Math.round(v * 100), on: true })} />
+            <Track label={label} value={eq[key] / 100} onChange={(v) => setEq({ [key]: Math.round(v * 100) })} />
           </div>
         ))}
       </div>

@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { Song } from "@/lib/music/types";
 import { cn } from "@/lib/utils";
 
@@ -128,9 +128,11 @@ export const Cover = memo(function Cover({
   className?: string;
   big?: boolean;
 }) {
-  if (song?.coverUrl)
+  const [broken, setBroken] = useState(false);
+  if (song?.coverUrl && !broken)
     return (
       <img
+        onError={() => setBroken(true)}
         src={song.coverUrl}
         alt={`${song.title} cover`}
         decoding="async"
