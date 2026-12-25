@@ -17,4 +17,4 @@ export type Repeat = "off" | "all" | "one";
 export type SortKey = "added" | "title" | "artist" | "duration" | "plays";
 export type SortState = { key: SortKey; desc: boolean; only: "all" | "fav" | "mine" | "samples" };
 export type EqState = { on: boolean; gains: number[]; bass: number; virt: number; preset: string };
-export type ThemeId = "lime" | "terra" | "teal" | "navy" | "white";
+export type ThemeId = "lime" | "terra" | "teal" | "navy" | "white" | "beige" | "crimson" | "universal" | "emerald";

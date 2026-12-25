@@ -7,8 +7,11 @@ type NativeSong = {
   id: string; title: string; artist: string; album: string; genre: string;
   duration: number; addedAt: number; folder: string; uri: string;
 };
+export type AudioOutput = { id: number; name: string; type: string; active: boolean };
 interface MediaLibraryPlugin {
   scan(): Promise<{ songs: NativeSong[] }>;
+  getAudioOutputs(): Promise<{ outputs: AudioOutput[] }>;
+  setAudioOutput(opts: { id: number }): Promise<{ ok: boolean; name: string }>;
 }
 const MediaLibrary = registerPlugin<MediaLibraryPlugin>("MediaLibrary");
 
@@ -53,3 +56,58 @@ export async function applySystemBars(dark: boolean): Promise<void> {
     await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
   } catch { /* older WebView: workflow Java patch still makes bars transparent */ }
 }
+
+export async function getAudioOutputs(): Promise<AudioOutput[]> {
+  if (!isNative()) return [{ id: -1, name: "Phone speaker", type: "speaker", active: true }];
+  const { outputs } = await MediaLibrary.getAudioOutputs();
+  // Dedupe same name+type (Bluetooth often appears as both A2DP and SCO).
+  const seen = new Set<string>();
+  return outputs.filter((o) => {
+    const k = `${o.type}:${o.name}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+export async function setAudioOutput(id: number): Promise<{ ok: boolean; name: string }> {
+  if (!isNative()) return { ok: false, name: "" };
+  return MediaLibrary.setAudioOutput({ id });
+}
+
+/* ---------- background playback (foreground service + native player) ---------- */
+export type QueueItem = { id: string; uri: string; title: string; artist: string; album: string; duration: number };
+export type PlaybackState = { running: boolean; playing: boolean; webMode: boolean; id: string; index: number; position: number; duration: number; event?: string };
+interface PlaybackPlugin {
+  playQueue(opts: { queue: string; index: number; repeat: string; volume: number; autoplay: boolean; position: number }): Promise<void>;
+  webPlayback(opts: { id: string; title: string; artist: string; playing: boolean }): Promise<void>;
+  pausePlayback(): Promise<void>; resumePlayback(): Promise<void>;
+  nextTrack(): Promise<void>; prevTrack(): Promise<void>; stopPlayback(): Promise<void>;
+  seekPlayback(opts: { position: number }): Promise<void>;
+  setPlaybackVolume(opts: { volume: number }): Promise<void>;
+  getPlaybackState(): Promise<PlaybackState>;
+  updateQueue(opts: { queue: string; repeat: string }): Promise<void>;
+  addListener(event: string, cb: (data: never) => void): Promise<{ remove: () => void }>;
+}
+const Playback = MediaLibrary as unknown as PlaybackPlugin;
+
+export const nativePlayQueue = (queue: QueueItem[], index: number, repeat: string, volume: number, autoplay = true, position = 0) =>
+  isNative() ? Playback.playQueue({ queue: JSON.stringify(queue), index, repeat, volume, autoplay, position }).catch(() => undefined) : Promise.resolve();
+export const nativeWebPlayback = (id: string, title: string, artist: string, playing: boolean) =>
+  isNative() ? Playback.webPlayback({ id, title, artist, playing }).catch(() => undefined) : Promise.resolve();
+export const nativePause = () => (isNative() ? Playback.pausePlayback().catch(() => undefined) : Promise.resolve());
+export const nativeNext = () => (isNative() ? Playback.nextTrack().catch(() => undefined) : Promise.resolve());
+export const nativePrev = () => (isNative() ? Playback.prevTrack().catch(() => undefined) : Promise.resolve());
+export const nativeStop = () => (isNative() ? Playback.stopPlayback().catch(() => undefined) : Promise.resolve());
+export const nativeSeek = (position: number) => (isNative() ? Playback.seekPlayback({ position }).catch(() => undefined) : Promise.resolve());
+export const nativeVolume = (volume: number) => (isNative() ? Playback.setPlaybackVolume({ volume }).catch(() => undefined) : Promise.resolve());
+export async function nativePlaybackState(): Promise<PlaybackState | null> {
+  if (!isNative()) return null;
+  return Playback.getPlaybackState().catch(() => null);
+}
+export function onPlaybackEvent<T>(event: "playbackState" | "playbackControl" | "needLoad", cb: (data: T) => void): void {
+  if (!isNative()) return;
+  void Playback.addListener(event, cb as (data: never) => void).catch(() => undefined);
+}
+
+export const nativeUpdateQueue = (queue: QueueItem[], repeat: string) =>
+  isNative() ? Playback.updateQueue({ queue: JSON.stringify(queue), repeat }).catch(() => undefined) : Promise.resolve();

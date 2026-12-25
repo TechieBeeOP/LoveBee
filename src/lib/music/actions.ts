@@ -24,12 +24,6 @@ export async function shareSong(song: Song | undefined) {
   }
 }
 
-let picker: HTMLInputElement | null = null;
-export const registerPicker = (el: HTMLInputElement | null) => {
-  picker = el;
-};
-export const pickFiles = () => picker?.click();
-
 type Recognition = {
   lang: string;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;

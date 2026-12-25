@@ -59,15 +59,7 @@ export function sortSongs(
   counts: Record<string, number>,
   favs: string[],
 ): Song[] {
-  const list = songs.filter((s) =>
-    sort.only === "fav"
-      ? favs.includes(s.id)
-      : sort.only === "mine"
-        ? !s.sample
-        : sort.only === "samples"
-          ? s.sample
-          : true,
-  );
+  const list = songs.filter((s) => (sort.only === "fav" ? favs.includes(s.id) : true));
   const dir = sort.desc ? -1 : 1;
   const val = (s: Song): string | number =>
     sort.key === "title"

@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { toast } from "sonner";
 import { dbAll, dbAudio, dbDelete, dbDrop, dbPut, type MetaRec } from "./db";
 import { nextIndex, shuffleKeepFirst } from "./logic";
 import { SAMPLES, SAMPLE_LYRICS, sampleBlob } from "./samples";
 import type { EqState, Playlist, Repeat, Song, SortState, ThemeId } from "./types";
-import { applySystemBars, nativeUrl, scanNativeSongs } from "./native";
+import { applySystemBars, isNative, nativeNext, nativePause, nativePlayQueue, nativePlaybackState, nativePrev, nativeSeek, nativeStop, nativeUpdateQueue, nativeUrl, nativeVolume, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 6000, 12000, 16000];
 export const EQ_LABELS = ["60Hz", "150Hz", "400Hz", "1kHz", "2.4kHz", "6kHz", "12kHz", "16kHz"];
@@ -32,9 +32,13 @@ export type Sheet =
   | { t: "sleep" | "output" | "notes" | "filter" | "about" | "playerMenu" | "reset" };
 export type Note = { id: string; text: string; at: number };
 
+export type GlassFx = { blur: number; tint: number; bg: number; refraction: number; depth: number };
+export const GLASS_DEFAULTS: GlassFx = { blur: 0, tint: 0, bg: 100, refraction: 0, depth: 0 };
 type Persisted = {
   theme: ThemeId;
   dark: boolean;
+  glass: boolean;
+  glassFx: GlassFx;
   volume: number;
   favourites: string[];
   playCounts: Record<string, number>;
@@ -69,6 +73,8 @@ type State = Persisted & Runtime;
 const defaults: Persisted = {
   theme: "teal",
   dark: false,
+  glass: false,
+  glassFx: { ...GLASS_DEFAULTS },
   volume: 0.7,
   favourites: [],
   playCounts: {},
@@ -108,10 +114,13 @@ export const useBee = create<State>()(
     }),
     {
       name: STORAGE_KEY,
+      storage: createJSONStorage(() => throttledStorage),
       skipHydration: true,
       partialize: (s): Persisted => ({
         theme: s.theme,
         dark: s.dark,
+        glass: s.glass,
+        glassFx: s.glassFx,
         volume: s.volume,
         favourites: s.favourites,
         playCounts: s.playCounts,
@@ -136,6 +145,27 @@ export const useClock = create<{ time: number; duration: number }>()(() => ({
   duration: 0,
 }));
 
+// Persist writes are throttled: volume/search/sheet changes would otherwise
+// serialize + write localStorage on every state change (a main-thread hitch).
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let persistPending: [string, string] | null = null;
+const throttledStorage = {
+  getItem: (k: string) => localStorage.getItem(k),
+  setItem: (k: string, v: string) => {
+    persistPending = [k, v];
+    if (persistTimer) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      if (persistPending) { try { localStorage.setItem(persistPending[0], persistPending[1]); } catch { /* full */ } persistPending = null; }
+    }, 400);
+  },
+  removeItem: (k: string) => { persistPending = null; localStorage.removeItem(k); },
+};
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    if (persistPending) { try { localStorage.setItem(persistPending[0], persistPending[1]); } catch { /* full */ } }
+  });
+}
 const get = useBee.getState;
 const set = useBee.setState;
 
@@ -167,20 +197,79 @@ let bassNode: BiquadFilterNode | null = null;
 let wet: GainNode | null = null;
 const urls = new Map<string, string>();
 let loadToken = 0;
+/* Native background engine: content-URI songs play in the Android
+   foreground service (survives recents swipe / WebView death); blob and
+   sample songs stay on HTMLAudio with a notification-only service. */
+let nativeActive = false;
+let nativePoll: ReturnType<typeof setInterval> | null = null;
+let pendingNativeSeek = 0;
+function queuePayload() {
+  return get().queue.map((id) => {
+    const s = findSong(id);
+    return { id, uri: s?.uri ?? "", title: s?.title ?? "", artist: s?.artist ?? "", album: s?.album ?? "", duration: s?.duration ?? 0 };
+  });
+}
+function syncNativeState(st: PlaybackState) {
+  if (!st.id) return;
+  const s = get();
+  if (st.id !== s.currentId && s.queue.includes(st.id)) {
+    set({ currentId: st.id, lastSongId: st.id, qi: Math.max(0, s.queue.indexOf(st.id)) });
+  }
+  set({ isPlaying: st.playing });
+  useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || 0 });
+}
+function startNativePoll() {
+  if (nativePoll) return;
+  nativePoll = setInterval(() => {
+    if (!nativeActive) return;
+    void nativePlaybackState().then((st) => { if (st) syncNativeState(st); });
+  }, 500);
+}
+let nativeEventsBound = false;
+function bindNativeEvents() {
+  if (nativeEventsBound || !isNative()) return;
+  nativeEventsBound = true;
+  onPlaybackEvent<PlaybackState>("playbackState", (st) => { if (nativeActive) syncNativeState(st); });
+  onPlaybackEvent<{ action: string }>("playbackControl", ({ action }) => {
+    if (action === "next") next();
+    else if (action === "prev") prev();
+    else if (action === "pause") { audio?.pause(); }
+    else if (action === "play") { void playEl(); }
+  });
+  onPlaybackEvent<{ id: string; index: number }>("needLoad", ({ id, index }) => {
+    nativeActive = false;
+    set({ qi: index });
+    void load(id, true);
+  });
+}
 
 function el(): HTMLAudioElement {
   if (audio) return audio;
   const a = new Audio();
   a.preload = "auto";
   a.volume = get().volume;
-  a.addEventListener("timeupdate", () => useClock.setState({ time: a.currentTime }));
+  let lastTick = -1;
+  a.addEventListener("timeupdate", () => {
+    // ~4 ticks/sec is plenty for progress; skip sub-200ms duplicates so the
+    // player/mini-player don't re-render needlessly.
+    if (Math.abs(a.currentTime - lastTick) < 0.2 && !a.ended) return;
+    lastTick = a.currentTime;
+    useClock.setState({ time: a.currentTime });
+  });
   a.addEventListener("durationchange", () => {
     if (Number.isFinite(a.duration)) useClock.setState({ duration: a.duration });
   });
-  a.addEventListener("play", () => set({ isPlaying: true }));
+  a.addEventListener("play", () => {
+    set({ isPlaying: true });
+    if (!nativeActive && isNative()) {
+      const s = findSong(get().currentId);
+      if (s) void nativeWebPlayback(s.id, s.title, s.artist, true);
+    }
+  });
   a.addEventListener("pause", () => {
     set({ isPlaying: false });
     savePosition();
+    if (!nativeActive && isNative()) void nativeStop();
   });
   a.addEventListener("ended", onEnded);
   a.addEventListener("error", () => {
@@ -292,6 +381,22 @@ async function load(id: string, autoplay: boolean) {
     toast.error("This song's file is missing from the library.");
     return;
   }
+  const song = findSong(id);
+  if (isNative() && song?.uri) {
+    nativeActive = true;
+    bindNativeEvents();
+    a.pause();
+    a.removeAttribute("src");
+    updateMediaSession();
+    if (autoplay) countPlay(id);
+    const pos = pendingNativeSeek;
+    pendingNativeSeek = 0;
+    await nativePlayQueue(queuePayload(), get().qi, get().repeat, get().volume, autoplay, pos);
+    set({ isPlaying: autoplay });
+    startNativePoll();
+    return;
+  }
+  nativeActive = false;
   a.src = url;
   updateMediaSession();
   if (autoplay) {
@@ -353,6 +458,11 @@ export function toggle() {
     playSongs(allSongs().map((x) => x.id));
     return;
   }
+  if (nativeActive) {
+    if (s.isPlaying) { void nativePause(); set({ isPlaying: false }); }
+    else void load(s.currentId, true);
+    return;
+  }
   const a = el();
   if (!a.getAttribute("src")) void load(s.currentId, true);
   else if (a.paused) void playEl();
@@ -367,10 +477,12 @@ export function jumpTo(i: number) {
 export function next() {
   const s = get();
   if (!s.queue.length) return;
+  if (nativeActive) { void nativeNext(); return; }
   jumpTo(s.qi + 1 < s.queue.length ? s.qi + 1 : 0);
 }
 export function prev() {
   const s = get();
+  if (nativeActive) { void nativePrev(); return; }
   if (audio && audio.currentTime > 3) {
     audio.currentTime = 0;
     return;
@@ -379,6 +491,15 @@ export function prev() {
   jumpTo(s.qi > 0 ? s.qi - 1 : s.queue.length - 1);
 }
 export function seek(frac: number) {
+  if (nativeActive) {
+    const d = useClock.getState().duration;
+    if (!d) return;
+    const pos = Math.min(d - 0.05, Math.max(0, frac * d));
+    pendingNativeSeek = pos;
+    useClock.setState({ time: pos });
+    if (get().isPlaying) void nativeSeek(pos);
+    return;
+  }
   const a = el();
   const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
   if (!d) return;
@@ -392,6 +513,7 @@ export function seekTo(sec: number) {
 export function setVolume(v: number) {
   set({ volume: v });
   if (audio) audio.volume = v;
+  if (nativeActive) void nativeVolume(v);
 }
 export function toggleShuffle() {
   const s = get();
@@ -406,10 +528,12 @@ export function toggleShuffle() {
     };
     set({ shuffle: false, queue: [...head, ...[...rest].sort((a, b) => pos(a) - pos(b))] });
   }
+  if (nativeActive) void nativeUpdateQueue(queuePayload(), get().repeat);
 }
 export function cycleRepeat() {
   const order: Repeat[] = ["off", "all", "one"];
   set({ repeat: order[(order.indexOf(get().repeat) + 1) % 3] ?? "off" });
+  if (nativeActive) void nativeUpdateQueue(queuePayload(), get().repeat);
 }
 
 /* ---------- queue ---------- */
@@ -505,16 +629,33 @@ export function tickSleep() {
   const s = get();
   if (s.sleepEndsAt && Date.now() >= s.sleepEndsAt) {
     audio?.pause();
+    if (nativeActive) void nativePause();
     set({ sleepEndsAt: null });
     note("Sleep timer stopped playback.");
     toast("Sleep timer finished — playback stopped");
   }
 }
 export function applyTheme() {
-  const { theme, dark } = get();
-  document.documentElement.dataset["theme"] = theme;
-  document.documentElement.classList.toggle("dark", dark);
+  const { theme, dark, glass, glassFx } = get();
+  const fx = { ...GLASS_DEFAULTS, ...glassFx };
+  const root = document.documentElement;
+  root.dataset["theme"] = theme;
+  root.classList.toggle("dark", dark);
+  root.classList.toggle("glass-on", glass && theme !== "crimson");
+  root.style.setProperty("--glass-blur", `${18 + fx.blur}px`);
+  root.style.setProperty("--glass-tint", `${fx.tint}%`);
+  root.style.setProperty("--glass-bg-opacity", `${fx.bg}%`);
+  root.style.setProperty("--glass-refraction", `${fx.refraction}`);
+  root.style.setProperty("--glass-depth", `${fx.depth}`);
   void applySystemBars(dark);
+}
+export function setGlassFx(patch: Partial<GlassFx>) {
+  set({ glassFx: { ...GLASS_DEFAULTS, ...get().glassFx, ...patch } });
+  applyTheme();
+}
+export function resetGlassFx() {
+  set({ glassFx: { ...GLASS_DEFAULTS } });
+  applyTheme();
 }
 export function setTheme(theme: ThemeId) {
   set({ theme });
@@ -522,6 +663,10 @@ export function setTheme(theme: ThemeId) {
 }
 export function setDark(dark: boolean) {
   set({ dark });
+  applyTheme();
+}
+export function setGlass(glass: boolean) {
+  set({ glass });
   applyTheme();
 }
 
@@ -657,9 +802,22 @@ export async function removeSong(id: string) {
 
 export async function resetAll() {
   audio?.pause();
+  void nativeStop();
   localStorage.removeItem(STORAGE_KEY);
   await dbDrop();
   location.reload();
+}
+
+export async function rescanSongs() {
+  const scanned = await scanNativeSongs().catch(() => [] as Song[]);
+  const s = get();
+  const kept = s.userSongs.filter((x) => !x.uri && !scanned.some((y) => y.id === x.id));
+  const userSongs = [...scanned, ...kept];
+  const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples }).map((x) => x.id);
+  const queue = [...s.queue.filter((id) => ids.includes(id)), ...ids.filter((id) => !s.queue.includes(id))];
+  const currentId = s.currentId && ids.includes(s.currentId) ? s.currentId : (queue[0] ?? null);
+  set({ userSongs, queue, baseQueue: ids, qi: Math.max(0, queue.indexOf(currentId ?? "")), currentId });
+  toast.success(scanned.length ? `Found ${scanned.length} song${scanned.length > 1 ? "s" : ""} on this device` : "No songs found on this device");
 }
 
 /* ---------- start-up ---------- */
@@ -680,5 +838,13 @@ export async function initBee() {
   const currentId = ids[qi] ?? null;
   set({ userSongs, queue: ids, baseQueue: ids, qi, currentId, ready: true });
   useClock.setState({ duration: findSong(currentId)?.duration ?? 0 });
-  setInterval(tickSleep, 1000);
+  bindNativeEvents();
+  const st = await nativePlaybackState();
+  if (st?.running && st.id && ids.includes(st.id) && !st.webMode) {
+    nativeActive = true;
+    set({ queue: ids, baseQueue: ids, qi: Math.max(0, ids.indexOf(st.id)), currentId: st.id, isPlaying: st.playing });
+    useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || 0 });
+    startNativePoll();
+  }
+  setInterval(() => { if (get().sleepEndsAt) tickSleep(); }, 1000);
 }
