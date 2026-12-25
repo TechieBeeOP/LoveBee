@@ -493,12 +493,10 @@ jobs:
           import android.media.AudioFocusRequest;
           import android.media.AudioManager;
           import android.media.MediaMetadata;
-          import androidx.media3.common.AudioAttributes;
-          import androidx.media3.common.C;
-          import androidx.media3.common.MediaItem;
-          import androidx.media3.common.PlaybackException;
-          import androidx.media3.common.Player;
-          import androidx.media3.exoplayer.ExoPlayer;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.media.session.MediaSession;
           import android.media.session.PlaybackState;
           import android.media.audiofx.BassBoost;
@@ -515,7 +513,7 @@ jobs:
           import java.util.ArrayList;
           import java.util.List;
 
-          /** Foreground media service: ExoPlayer (media3, incl. FLAC) for content-URI songs so
+          /** Foreground media service: BeeLoop-proven android.media.MediaPlayer, setDataSource(contentUri)+prepareAsync,
            *  playback survives the app being swiped from recents (WebView death).
            *  Web/blob songs use notification-only mode with controls bridged to JS. */
           public class PlaybackService extends Service {
@@ -559,7 +557,10 @@ jobs:
               private int index = 0;
               private String repeat = "off";
               private float volume = 0.7f;
-              private ExoPlayer player;
+              private MediaPlayer player;
+              private final Handler ticker = new Handler(Looper.getMainLooper());
+              private boolean prepared = false;
+              private long pendingSeekMs = 0;
               private MediaSession session;
               private PowerManager.WakeLock wakeLock;
               private AudioManager audioManager;
@@ -637,7 +638,7 @@ jobs:
             case ACTION_SEEK: seek(intent.getLongExtra("positionMs", 0)); break;
             case ACTION_VOLUME:
                 volume = intent.getFloatExtra("volume", volume);
-                if (player != null) player.setVolume(volume);
+                if (player != null) player.setVolume(volume, volume);
                 break;
             case ACTION_STOP: stopAll(); break;
             case ACTION_OUTPUT:
@@ -710,59 +711,58 @@ jobs:
                   try {
             releasePlayer();
             requestFocus();
-            player = new ExoPlayer.Builder(this)
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(C.USAGE_MEDIA)
-                            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-                    .setWakeMode(C.WAKE_MODE_LOCAL)
-                    .setHandleAudioBecomingNoisy(true)
-                    .build();
-            final ExoPlayer exo = player;
-            exo.setVolume(volume);
-            exo.addListener(new Player.Listener() {
-                @Override public void onPlaybackStateChanged(int state) {
-                    if (exo != player) return;
-                    if (state == Player.STATE_READY) {
-                        applyPreferredDevice(); applyEq();
-                        long dur = exo.getDuration();
-                        if (dur > 0) lastDuration = dur / 1000.0;
-                        playing = exo.isPlaying();
-                        if (playing) acquireWake();
-                        refreshNotification();
-                        updateState(playing ? "play" : "loaded");
-                    } else if (state == Player.STATE_ENDED) {
-                        onEnded();
-                    }
-                }
-                @Override public void onIsPlayingChanged(boolean isPlaying) {
-                    if (exo != player) return;
-                    playing = isPlaying;
-                    if (isPlaying) acquireWake();
-                    updateState(isPlaying ? "play" : "pause");
-                }
-                @Override public void onPlayerError(PlaybackException error) {
-                    if (exo != player) return;
-                    android.util.Log.e("LoveBee", "ExoPlayer error " + error.getErrorCodeName(), error);
-                    playing = false; updateState("error"); stopAll();
-                }
+            // BeeLoop pattern exactly: MediaPlayer + setDataSource(context, contentUri) + prepareAsync.
+            final MediaPlayer mp = new MediaPlayer();
+            player = mp;
+            prepared = false;
+            pendingSeekMs = positionMs;
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setVolume(volume, volume);
+            mp.setOnPreparedListener(p -> {
+                if (p != player) return;
+                prepared = true;
+                applyPreferredDevice(); applyEq();
+                try { long dur = p.getDuration(); if (dur > 0) lastDuration = dur / 1000.0; } catch (Exception ignored) {}
+                if (pendingSeekMs > 0) { try { p.seekTo((int) pendingSeekMs); } catch (Exception ignored) {} pendingSeekMs = 0; }
+                p.start();
+                playing = true;
+                acquireWake();
+                refreshNotification();
+                updateState("play");
+                startTicker();
             });
-            exo.setMediaItem(MediaItem.fromUri(Uri.parse(it.uri)));
-            if (positionMs > 0) exo.seekTo(positionMs);
-            exo.prepare();
-            exo.play();
-            playing = true;
+            mp.setOnCompletionListener(p -> { if (p == player) onEnded(); });
+            mp.setOnErrorListener((p, what, extra) -> {
+                android.util.Log.e("LoveBee", "MediaPlayer error what=" + what + " extra=" + extra);
+                if (p == player) { playing = false; updateState("error:" + what + "/" + extra); }
+                return true;
+            });
+            mp.setDataSource(this, Uri.parse(it.uri));
+            mp.prepareAsync();
             refreshNotification();
                   } catch (Exception e) {
-            playing = false; updateState("error"); stopAll();
+            android.util.Log.e("LoveBee", "MediaPlayer open failed", e);
+            playing = false; updateState("error:open/" + e.getClass().getSimpleName());
                   }
               }
 
+              private void startTicker() {
+                  ticker.removeCallbacksAndMessages(null);
+                  ticker.postDelayed(new Runnable() {
+                      @Override public void run() {
+                          if (player != null && playing) { updateState("tick"); ticker.postDelayed(this, 500); }
+                      }
+                  }, 500);
+              }
               private void applyPreferredDevice() {
                   if (player == null || preferredDeviceId < 0) return;
                   try {
                       AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                       for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                          if (d.getId() == preferredDeviceId) { player.setPreferredAudioDevice(d); break; }
+                          if (d.getId() == preferredDeviceId) { if (Build.VERSION.SDK_INT >= 28) player.setPreferredDevice(d); break; }
                       }
                   } catch (Exception ignored) {}
               }
@@ -813,7 +813,7 @@ jobs:
               }
               private void prev() {
                   if (webMode) { if (listener != null) listener.onControl("prev"); return; }
-                  if (player != null && player.getCurrentPosition() > 3000) { player.seekTo(0); updateState("seek"); return; }
+                  if (player != null && prepared && player.getCurrentPosition() > 3000) { player.seekTo(0); updateState("seek"); return; }
                   if (queue.isEmpty()) return;
                   index = index > 0 ? index - 1 : queue.size() - 1;
                   lastPosition = 0;
@@ -823,8 +823,9 @@ jobs:
                   if (webMode) { if (listener != null) listener.onControl("play"); return; }
                   if (player != null) {
             requestFocus();
-            player.play();
+            if (prepared) player.start();
             playing = true;
+            startTicker();
             acquireWake();
             startForegroundCompat(buildNotification());
             updateState("play");
@@ -843,15 +844,16 @@ jobs:
                       return;
                   }
                   if (player != null) {
-            try { lastPosition = player.getCurrentPosition() / 1000.0; } catch (Exception ignored) {}
+            try { lastPosition = player.getCurrentPosition() / 1000.0; if (prepared && player.isPlaying()) player.pause(); } catch (Exception ignored) {}
                   }
                   playing = false;
+                  ticker.removeCallbacksAndMessages(null);
+                  refreshNotification();
                   updateState("pause");
-                  stopAll();
               }
               private void seek(long ms) {
                   lastPosition = ms / 1000.0;
-                  if (player != null) { player.seekTo(ms); updateState("seek"); }
+                  if (player != null) { if (prepared) player.seekTo((int) ms); else pendingSeekMs = ms; updateState("seek"); }
               }
               private void stopAll() {
                   playing = false;
@@ -866,8 +868,10 @@ jobs:
                   try { if (equalizer != null) equalizer.release(); if (bassBoost != null) bassBoost.release(); if (virtualizer != null) virtualizer.release(); } catch (Exception ignored) {}
                   equalizer = null; bassBoost = null; virtualizer = null;
                   if (player != null) {
-            try { player.stop(); } catch (Exception ignored) {}
+            ticker.removeCallbacksAndMessages(null);
+            try { player.reset(); } catch (Exception ignored) {}
             player.release();
+            prepared = false;
             player = null;
                   }
               }
@@ -882,9 +886,9 @@ jobs:
                     .setAudioAttributes(attrs)
                     .setOnAudioFocusChangeListener(change -> {
                         if (change == AudioManager.AUDIOFOCUS_LOSS && playing) pauseAndStop();
-                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null) { try { player.pause(); } catch (Exception ignored) {} }
-                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player != null) player.setVolume(volume * 0.3f);
-                        else if (change == AudioManager.AUDIOFOCUS_GAIN && player != null) { player.setVolume(volume); if (playing) try { player.play(); } catch (Exception ignored) {} }
+                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null && prepared) { try { player.pause(); } catch (Exception ignored) {} }
+                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player != null) player.setVolume(volume * 0.3f, volume * 0.3f);
+                        else if (change == AudioManager.AUDIOFOCUS_GAIN && player != null) { player.setVolume(volume, volume); if (playing && prepared) try { player.start(); } catch (Exception ignored) {} }
                     }).build();
             audioManager.requestAudioFocus(focusRequest);
                   } else {
@@ -1023,8 +1027,6 @@ jobs:
           manifest.write_text(t)
           gradle = pathlib.Path("android/app/build.gradle")
           gt = gradle.read_text()
-          if "media3-exoplayer" not in gt:
-              gt = gt.replace("dependencies {", "dependencies {\n    implementation 'androidx.media3:media3-exoplayer:1.8.0'", 1)
               gradle.write_text(gt)
           for themes in pathlib.Path("android/app/src/main/res").glob("values*/*.xml"):
               tt = themes.read_text()
@@ -1039,7 +1041,7 @@ jobs:
                   if item.split('"')[1] not in tt:
                       tt = tt.replace("</style>", "        " + item + "\n    </style>")
               themes.write_text(tt)
-          print("Native plugin (ExoPlayer), MainActivity, Manifest and solid-bar themes patched")
+          print("Native plugin (MediaPlayer), MainActivity, Manifest and solid-bar themes patched")
           PY
       - name: App icon from logo.jpg
         run: |
