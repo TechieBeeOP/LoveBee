@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BrowseRouteImport } from './routes/browse'
 import { Route as EqualizerRouteImport } from './routes/equalizer'
+import { Route as GlassRouteImport } from './routes/glass'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LyricsRouteImport } from './routes/lyrics'
 import { Route as PlayerRouteImport } from './routes/player'
@@ -35,6 +36,11 @@ const BrowseRoute = BrowseRouteImport.update({
 const EqualizerRoute = EqualizerRouteImport.update({
   id: '/equalizer',
   path: '/equalizer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GlassRoute = GlassRouteImport.update({
+  id: '/glass',
+  path: '/glass',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -87,6 +93,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/browse': typeof BrowseRoute
   '/equalizer': typeof EqualizerRoute
+  '/glass': typeof GlassRoute
   '/library': typeof LibraryRoute
   '/lyrics': typeof LyricsRoute
   '/player': typeof PlayerRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/browse': typeof BrowseRoute
   '/equalizer': typeof EqualizerRoute
+  '/glass': typeof GlassRoute
   '/library': typeof LibraryRoute
   '/lyrics': typeof LyricsRoute
   '/player': typeof PlayerRoute
@@ -116,6 +124,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/browse': typeof BrowseRoute
   '/equalizer': typeof EqualizerRoute
+  '/glass': typeof GlassRoute
   '/library': typeof LibraryRoute
   '/lyrics': typeof LyricsRoute
   '/player': typeof PlayerRoute
@@ -132,6 +141,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse'
     | '/equalizer'
+    | '/glass'
     | '/library'
     | '/lyrics'
     | '/player'
@@ -146,6 +156,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse'
     | '/equalizer'
+    | '/glass'
     | '/library'
     | '/lyrics'
     | '/player'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse'
     | '/equalizer'
+    | '/glass'
     | '/library'
     | '/lyrics'
     | '/player'
@@ -175,6 +187,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BrowseRoute: typeof BrowseRoute
   EqualizerRoute: typeof EqualizerRoute
+  GlassRoute: typeof GlassRoute
   LibraryRoute: typeof LibraryRoute
   LyricsRoute: typeof LyricsRoute
   PlayerRoute: typeof PlayerRoute
@@ -207,6 +220,13 @@ declare module '@tanstack/react-router' {
       path: '/equalizer'
       fullPath: '/equalizer'
       preLoaderRoute: typeof EqualizerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/glass': {
+      id: '/glass'
+      path: '/glass'
+      fullPath: '/glass'
+      preLoaderRoute: typeof GlassRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -279,6 +299,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BrowseRoute: BrowseRoute,
   EqualizerRoute: EqualizerRoute,
+  GlassRoute: GlassRoute,
   LibraryRoute: LibraryRoute,
   LyricsRoute: LyricsRoute,
   PlayerRoute: PlayerRoute,

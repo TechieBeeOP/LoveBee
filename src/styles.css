@@ -285,6 +285,14 @@
   --art-d: oklch(0.96 0.05 85);
 }
 
+[data-theme="beige"]{--hue:70;--background:#f4ecdc;--foreground:#38302a;--card:#fbf6ea;--primary:#eda63c;--primary-foreground:#fff;--secondary:#f0e4cf;--muted:#efe3d0;--muted-foreground:#8a7a68;--accent:#f6e8d2;--border:#e5d7bf;--cta:#eda63c;--cta-foreground:#fff;--feature:linear-gradient(135deg,#f8efe0,#eeddbe);--feature-foreground:#38302a;--feature-accent:#eda63c;--mini:#fbf3e2f2;--mini-foreground:#38302a;--mini-accent:#eda63c;--mini-accent-foreground:#fff;--nav-active:#fff;--nav-active-foreground:#e07b1f;--wave:#d99a1f;--wave-rest:#cfc4b2;--tag:#f6e8d2;--tag-foreground:#38302a;--link:#c47b12;--logo:linear-gradient(135deg,#fff,#f0e2c8);--blob-a:#f0c97a80;--blob-b:#e8dcc080;--art-a:#eda63c;--art-b:#f6e8d2;--art-c:#38302a;--art-d:#fbf6ea}
+[data-theme="crimson"]{--hue:20;--background:#171a21;--foreground:#f7f7f9;--card:#22262f;--card-foreground:#f7f7f9;--primary:#e8262f;--primary-foreground:#fff;--secondary:#262b35;--muted:#262b35;--muted-foreground:#b9bec9;--accent:#2e333f;--border:#ffffff1f;--cta:#e8262f;--cta-foreground:#fff;--feature:linear-gradient(135deg,#5c0d14,#20060a);--feature-foreground:#fff;--feature-accent:#e8262f;--mini:#22262ff5;--mini-foreground:#fff;--mini-accent:#e8262f;--mini-accent-foreground:#fff;--nav-active:#e8262f2e;--nav-active-foreground:#ff4b52;--wave:#e8262f;--wave-rest:#4a4f5c;--tag:#3a1218;--tag-foreground:#fff;--link:#ff4b52;--logo:linear-gradient(135deg,#e8262f,#7a0d14);--blob-a:#e8262f40;--blob-b:#333a4a40;--art-a:#e8262f;--art-b:#7a0d14;--art-c:#171a21;--art-d:#f7f7f9}
+[data-theme="universal"]{--hue:90;--background:#fffdf4;--foreground:#1d2b3a;--card:#fff;--primary:#ffd51f;--primary-foreground:#1d2b3a;--secondary:#fff3c4;--muted:#fdf3d0;--muted-foreground:#6b7a89;--accent:#e3f0ff;--border:#eee3b8;--cta:#ffd51f;--cta-foreground:#1d2b3a;--feature:linear-gradient(135deg,#7ec3f2,#ffd51f);--feature-foreground:#1d2b3a;--feature-accent:#ffd51f;--mini:#fff8e0e6;--mini-foreground:#1d2b3a;--mini-accent:#1d2b3a;--mini-accent-foreground:#fff;--nav-active:#ffd51f;--nav-active-foreground:#1d2b3a;--wave:#2f8fd0;--wave-rest:#d8dee6;--tag:#fff3c4;--tag-foreground:#1d2b3a;--link:#2f8fd0;--logo:linear-gradient(135deg,#ffd51f,#ffb800);--blob-a:#ffd51f66;--blob-b:#7ec3f266;--art-a:#ffd51f;--art-b:#7ec3f2;--art-c:#1d2b3a;--art-d:#fffdf4}
+[data-theme="emerald"]{--hue:155;--background:#0d1117;--foreground:#f4fbf7;--card:#1b242e;--card-foreground:#f4fbf7;--primary:#18a957;--primary-foreground:#fff;--secondary:#222d38;--muted:#222d38;--muted-foreground:#a9b8c4;--accent:#24384a;--border:#ffffff24;--cta:#18a957;--cta-foreground:#fff;--feature:linear-gradient(135deg,#0b4a63,#0d2f42);--feature-foreground:#fff;--feature-accent:#18a957;--mini:#1e2c38f2;--mini-foreground:#fff;--mini-accent:#fff;--mini-accent-foreground:#123;--nav-active:#18a95733;--nav-active-foreground:#3ddc84;--wave:#fff;--wave-rest:#5a7186;--tag:#173b2a;--tag-foreground:#fff;--link:#3ddc84;--logo:linear-gradient(135deg,#18a957,#0b6b8a);--blob-a:#18a95740;--blob-b:#2f8fd055;--art-a:#18a957;--art-b:#2f8fd0;--art-c:#0d1117;--art-d:#e8f6ff}
+.dark[data-theme="beige"]{--link:#f0b24a}.dark[data-theme="universal"]{--link:#ffd51f}.dark[data-theme="emerald"]{--background:#081018}.dark[data-theme="crimson"]{--background:#10131a;--card:#1d212b}
+html[data-theme="crimson"] .glass{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--card)!important}
+html[data-theme="crimson"] .ambient-blob{display:none!important}
+
 .dark {
   color-scheme: dark;
   --background: oklch(0.2 0.025 var(--hue));
@@ -331,14 +339,36 @@
   --link: oklch(0.8 0 0);
 }
 
+/* Flat themes by default: solid surfaces, no blur. Glass only when
+   Settings > Enable glass adds .glass-on to <html>. */
 @utility glass {
-  background: linear-gradient(145deg, oklch(1 0 0 / 0.5), var(--glass) 55%, oklch(1 0 0 / 0.18));
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(18px) saturate(1.5);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 14px -8px oklch(0.2 0.03 var(--hue) / 0.35);
+}
+html.glass-on .glass {
+  background: linear-gradient(145deg,
+    color-mix(in oklab, oklch(1 0 0 / 0.5) var(--glass-bg-opacity, 100%), transparent),
+    color-mix(in oklab, color-mix(in oklab, var(--glass), var(--primary) var(--glass-tint, 0%)) var(--glass-bg-opacity, 100%), transparent) 55%,
+    color-mix(in oklab, oklch(1 0 0 / 0.18) var(--glass-bg-opacity, 100%), transparent));
+  border: 1px solid color-mix(in oklab, var(--glass-border), white calc(var(--glass-depth, 0) * 0.4%));
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.5 + var(--glass-refraction, 0) / 100)) brightness(calc(1 + var(--glass-refraction, 0) / 500));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.5 + var(--glass-refraction, 0) / 100)) brightness(calc(1 + var(--glass-refraction, 0) / 500));
   box-shadow:
-    0 10px 28px -12px oklch(0.2 0.03 var(--hue) / 0.4),
-    inset 0 1px 0 oklch(1 0 0 / 0.65),
+    0 calc(10px + var(--glass-depth, 0) * 0.25px) calc(28px + var(--glass-depth, 0) * 0.5px) -12px oklch(0.2 0.03 var(--hue) / calc(0.4 + var(--glass-depth, 0) / 250)),
+    inset 0 1px 0 oklch(1 0 0 / calc(0.65 + var(--glass-refraction, 0) / 400)),
     inset 0 -1px 0 oklch(1 0 0 / 0.25);
+}
+/* Ambient colour blobs and stray backdrop blurs belong to glass mode only. */
+html:not(.glass-on) .ambient-blob {
+  display: none;
+}
+html:not(.glass-on) .backdrop-blur-md,
+html:not(.glass-on) .backdrop-blur,
+html:not(.glass-on) .backdrop-blur-lg,
+html:not(.glass-on) .backdrop-blur-xl {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 @utility bg-feature {
   background: var(--feature);
@@ -384,3 +414,15 @@
 /* Edge-to-edge safe areas (status / navigation bars are transparent). */
 .safe-top { padding-top: calc(env(safe-area-inset-top, 0px) + 1rem); }
 .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
+
+/* ---------- Performance (glass effect values untouched) ---------- */
+html { touch-action: manipulation; }
+body { overscroll-behavior-y: none; }
+button, a, [role="button"], [role="slider"] { -webkit-tap-highlight-color: transparent; }
+img { -webkit-user-drag: none; user-select: none; }
+/* Press feedback animates transform only (compositor-friendly). */
+.press { will-change: auto; }
+.press:active { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
