@@ -10,6 +10,7 @@ export type Song = {
   art: number;
   folder: string;
   coverUrl?: string;
+  uri?: string;
 };
 export type Playlist = { id: string; name: string; songIds: string[]; createdAt: number };
 export type Repeat = "off" | "all" | "one";

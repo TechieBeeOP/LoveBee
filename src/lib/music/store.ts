@@ -6,6 +6,7 @@ import { dbAll, dbAudio, dbDelete, dbDrop, dbPut, type MetaRec } from "./db";
 import { nextIndex, shuffleKeepFirst } from "./logic";
 import { SAMPLES, SAMPLE_LYRICS, sampleBlob } from "./samples";
 import type { EqState, Playlist, Repeat, Song, SortState, ThemeId } from "./types";
+import { applySystemBars, nativeUrl, scanNativeSongs } from "./native";
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 6000, 12000, 16000];
 export const EQ_LABELS = ["60Hz", "150Hz", "400Hz", "1kHz", "2.4kHz", "6kHz", "12kHz", "16kHz"];
@@ -246,6 +247,7 @@ async function urlFor(id: string): Promise<string | null> {
   if (hit) return hit;
   const song = findSong(id);
   if (!song) return null;
+  if (song.uri) { const u = nativeUrl(song.uri); urls.set(id, u); return u; }
   const blob = song.sample ? sampleBlob(id) : await dbAudio(id);
   if (!blob) return null;
   const u = URL.createObjectURL(blob);
@@ -512,6 +514,7 @@ export function applyTheme() {
   const { theme, dark } = get();
   document.documentElement.dataset["theme"] = theme;
   document.documentElement.classList.toggle("dark", dark);
+  void applySystemBars(dark);
 }
 export function setTheme(theme: ThemeId) {
   set({ theme });
@@ -624,7 +627,7 @@ export async function removeSong(id: string) {
   const s = get();
   const song = findSong(id);
   if (!song) return;
-  if (!song.sample) await dbDelete(id).catch(() => undefined);
+  if (!song.sample && !song.uri) await dbDelete(id).catch(() => undefined);
   const wasCurrent = s.currentId === id;
   if (wasCurrent && audio) {
     audio.pause();
@@ -667,7 +670,10 @@ export async function initBee() {
   await useBee.persist.rehydrate();
   applyTheme();
   const recs = await dbAll().catch((): MetaRec[] => []);
-  const userSongs = recs.sort((a, b) => a.addedAt - b.addedAt).map(toSong);
+  const imported = recs.sort((a, b) => a.addedAt - b.addedAt).map(toSong);
+  const scanned = await scanNativeSongs().catch(() => [] as Song[]);
+  const seen = new Set(scanned.map((x) => x.id));
+  const userSongs = [...scanned, ...imported.filter((x) => !seen.has(x.id))];
   const s = get();
   const ids = allSongs({ userSongs, hiddenSamples: s.hiddenSamples }).map((x) => x.id);
   const qi = Math.max(0, s.lastSongId ? ids.indexOf(s.lastSongId) : 0);
