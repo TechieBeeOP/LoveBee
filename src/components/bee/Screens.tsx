@@ -18,7 +18,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Switch } from "@/components/ui/switch";
 import { ago, fmtLong, sortSongs } from "@/lib/music/logic";
 import {
@@ -143,6 +143,10 @@ export function SettingsScreen() {
   const sleeping = useBee((s) => s.sleepEndsAt !== null || s.sleepEnd);
   const total = useSongs().length;
   const navigate = useNavigate();
+  useEffect(() => {
+    if (window.location.hash === "#theme")
+      document.getElementById("theme")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
   return (
     <div>
       <PageHeader title="Profile & Settings" />
@@ -154,7 +158,7 @@ export function SettingsScreen() {
         </div>
       </div>
 
-      <SectionHead title="Theme" />
+      <div id="theme" className="scroll-mt-4"><SectionHead title="Theme" /></div>
       <div className="grid grid-cols-2 gap-2">
         {THEME_ORDER.map((id) => {
           const t = THEMES[id];
