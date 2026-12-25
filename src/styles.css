@@ -294,8 +294,6 @@ html[data-theme="crimson"], [data-theme="crimson"]{--hue:20;--background:#171a21
 html[data-theme="universal"], [data-theme="universal"]{--hue:90;--background:#fffdf4;--foreground:#1d2b3a;--card:#fff;--primary:#ffd51f;--primary-foreground:#1d2b3a;--secondary:#fff3c4;--muted:#fdf3d0;--muted-foreground:#6b7a89;--accent:#e3f0ff;--border:#eee3b8;--cta:#ffd51f;--cta-foreground:#1d2b3a;--feature:linear-gradient(135deg,#7ec3f2,#ffd51f);--feature-foreground:#1d2b3a;--feature-accent:#ffd51f;--mini:#fff8e0e6;--mini-foreground:#1d2b3a;--mini-accent:#1d2b3a;--mini-accent-foreground:#fff;--nav-active:#ffd51f;--nav-active-foreground:#1d2b3a;--wave:#2f8fd0;--wave-rest:#d8dee6;--tag:#fff3c4;--tag-foreground:#1d2b3a;--link:#2f8fd0;--logo:linear-gradient(135deg,#ffd51f,#ffb800);--blob-a:#ffd51f66;--blob-b:#7ec3f266;--art-a:#ffd51f;--art-b:#7ec3f2;--art-c:#1d2b3a;--art-d:#fffdf4}
 html[data-theme="emerald"], [data-theme="emerald"]{--hue:155;--background:#0d1117;--foreground:#f4fbf7;--card:#1b242e;--card-foreground:#f4fbf7;--primary:#18a957;--primary-foreground:#fff;--secondary:#222d38;--muted:#222d38;--muted-foreground:#a9b8c4;--accent:#24384a;--border:#ffffff24;--cta:#18a957;--cta-foreground:#fff;--feature:linear-gradient(135deg,#0b4a63,#0d2f42);--feature-foreground:#fff;--feature-accent:#18a957;--mini:#1e2c38f2;--mini-foreground:#fff;--mini-accent:#fff;--mini-accent-foreground:#123;--nav-active:#18a95733;--nav-active-foreground:#3ddc84;--wave:#fff;--wave-rest:#5a7186;--tag:#173b2a;--tag-foreground:#fff;--link:#3ddc84;--logo:linear-gradient(135deg,#18a957,#0b6b8a);--blob-a:#18a95740;--blob-b:#2f8fd055;--art-a:#18a957;--art-b:#2f8fd0;--art-c:#0d1117;--art-d:#e8f6ff}
 .darkhtml[data-theme="beige"], [data-theme="beige"]{--link:#f0b24a}.darkhtml[data-theme="universal"], [data-theme="universal"]{--link:#ffd51f}.darkhtml[data-theme="emerald"], [data-theme="emerald"]{--background:#081018}.darkhtml[data-theme="crimson"], [data-theme="crimson"]{--background:#10131a;--card:#1d212b}
-htmlhtml[data-theme="crimson"], [data-theme="crimson"] .glass{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--card)!important}
-htmlhtml[data-theme="crimson"], [data-theme="crimson"] .ambient-blob{display:none!important}
 
 .dark {
   color-scheme: dark;
@@ -350,18 +348,36 @@ htmlhtml[data-theme="crimson"], [data-theme="crimson"] .ambient-blob{display:non
   border: 1px solid var(--border);
   box-shadow: 0 4px 14px -8px oklch(0.2 0.03 var(--hue) / 0.35);
 }
+/* Real liquid glass (iOS 26/27 style): genuinely translucent so the
+   artwork/background shows through, specular edge highlight, inner
+   refraction rim, soft depth shadow — not a flat blur card. */
 .glass-on .glass {
-  background: linear-gradient(145deg,
-    color-mix(in oklab, oklch(1 0 0 / 0.38) var(--glass-bg-opacity, 100%), transparent),
-    color-mix(in oklab, color-mix(in oklab, var(--card) 42%, var(--primary) var(--glass-tint, 0%)) var(--glass-bg-opacity, 100%), transparent) 55%,
-    color-mix(in oklab, oklch(1 0 0 / 0.14) var(--glass-bg-opacity, 100%), transparent)) !important;
-  border: 1px solid color-mix(in oklab, var(--glass-border), white calc(var(--glass-depth, 0) * 0.4%));
-  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.5 + var(--glass-refraction, 0) / 100)) brightness(calc(1 + var(--glass-refraction, 0) / 500));
-  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.5 + var(--glass-refraction, 0) / 100)) brightness(calc(1 + var(--glass-refraction, 0) / 500));
+  position: relative;
+  background:
+    linear-gradient(155deg,
+      oklch(1 0 0 / calc(0.34 * var(--glass-bg-opacity, 100) / 100)) 0%,
+      oklch(1 0 0 / calc(0.10 * var(--glass-bg-opacity, 100) / 100)) 34%,
+      color-mix(in oklab, var(--primary) var(--glass-tint, 0%), transparent) 62%,
+      oklch(1 0 0 / calc(0.16 * var(--glass-bg-opacity, 100) / 100)) 100%) !important;
+  border: 1px solid oklch(1 0 0 / 0.45);
+  backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.9 + var(--glass-refraction, 0) / 60)) brightness(calc(1.06 + var(--glass-refraction, 0) / 400)) contrast(1.04);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 18px)) saturate(calc(1.9 + var(--glass-refraction, 0) / 60)) brightness(calc(1.06 + var(--glass-refraction, 0) / 400)) contrast(1.04);
   box-shadow:
-    0 calc(10px + var(--glass-depth, 0) * 0.25px) calc(28px + var(--glass-depth, 0) * 0.5px) -12px oklch(0.2 0.03 var(--hue) / calc(0.4 + var(--glass-depth, 0) / 250)),
-    inset 0 1px 0 oklch(1 0 0 / calc(0.65 + var(--glass-refraction, 0) / 400)),
-    inset 0 -1px 0 oklch(1 0 0 / 0.25);
+    0 calc(12px + var(--glass-depth, 0) * 0.3px) calc(32px + var(--glass-depth, 0) * 0.6px) -12px oklch(0.15 0.03 var(--hue) / calc(0.38 + var(--glass-depth, 0) / 220)),
+    inset 0 1.5px 1px oklch(1 0 0 / calc(0.85 + var(--glass-refraction, 0) / 500)),
+    inset 1.5px 0 1px oklch(1 0 0 / 0.45),
+    inset -1px 0 1px oklch(1 0 0 / 0.22),
+    inset 0 -10px 18px -10px oklch(1 0 0 / 0.35),
+    inset 0 0 0 0.5px oklch(1 0 0 / 0.28);
+}
+.dark.glass-on .glass, .glass-on .dark .glass {
+  background:
+    linear-gradient(155deg,
+      oklch(1 0 0 / calc(0.20 * var(--glass-bg-opacity, 100) / 100)) 0%,
+      oklch(1 0 0 / calc(0.05 * var(--glass-bg-opacity, 100) / 100)) 40%,
+      color-mix(in oklab, var(--primary) var(--glass-tint, 0%), transparent) 70%,
+      oklch(1 0 0 / calc(0.10 * var(--glass-bg-opacity, 100) / 100)) 100%) !important;
+  border-color: oklch(1 0 0 / 0.30);
 }
 /* Ambient colour blobs and stray backdrop blurs belong to glass mode only. */
 html:not(.glass-on) .ambient-blob {
@@ -397,8 +413,9 @@ html:not(.glass-on) .backdrop-blur-xl {
   html {
     -webkit-tap-highlight-color: transparent;
   }
+  html { background-color: var(--background); }
   body {
-    background-color: var(--color-background);
+    background-color: var(--background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-size: 13px;
