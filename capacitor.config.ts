@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: "LoveBee",
   webDir: ".output/public",
   plugins: {
-    StatusBar: { overlaysWebView: true, style: "LIGHT", backgroundColor: "#00000000" },
+    StatusBar: { overlaysWebView: false, style: "LIGHT", backgroundColor: "#f6f4ea" },
   },
 };
 
