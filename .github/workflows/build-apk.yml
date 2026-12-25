@@ -49,6 +49,9 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import android.provider.MediaStore;
+          import android.app.Activity;
+          import android.speech.RecognizerIntent;
+          import java.util.ArrayList;
 
           import com.getcapacitor.JSArray;
           import com.getcapacitor.JSObject;
@@ -102,7 +105,8 @@ jobs:
                       MediaStore.Audio.Media.ALBUM,
                       MediaStore.Audio.Media.DURATION,
                       MediaStore.Audio.Media.DATE_ADDED,
-                      MediaStore.Audio.Media.BUCKET_DISPLAY_NAME
+                      MediaStore.Audio.Media.BUCKET_DISPLAY_NAME,
+                      MediaStore.Audio.Media.ALBUM_ID
                   };
                   String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0";
                   String sort = MediaStore.Audio.Media.TITLE + " ASC";
@@ -116,6 +120,7 @@ jobs:
                           int durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
                           int addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED);
                           int bucketCol = cursor.getColumnIndex(MediaStore.Audio.Media.BUCKET_DISPLAY_NAME);
+                          int albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID);
                           while (cursor.moveToNext()) {
                               long id = cursor.getLong(idCol);
                               Uri uri = ContentUris.withAppendedId(collection, id);
@@ -139,6 +144,8 @@ jobs:
                               s.put("folder", bucketCol >= 0 && cursor.getString(bucketCol) != null
                                       ? cursor.getString(bucketCol) : "Device Music");
                               s.put("uri", uri.toString());
+                              long albumId = albumIdCol >= 0 ? cursor.getLong(albumIdCol) : 0;
+                              s.put("coverUri", albumId > 0 ? "content://media/external/audio/albumart/" + albumId : "");
                               songs.put(s);
                           }
                       }
@@ -161,7 +168,7 @@ jobs:
                       case AudioDeviceInfo.TYPE_WIRED_HEADSET: return "wired";
                       case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: return "wired";
                       case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: return "bluetooth";
-                      case AudioDeviceInfo.TYPE_BLUETOOTH_SCO: return "bluetooth";
+                      case AudioDeviceInfo.TYPE_BLUETOOTH_SCO: return "other";
                       case AudioDeviceInfo.TYPE_USB_DEVICE: return "usb";
                       case AudioDeviceInfo.TYPE_USB_HEADSET: return "usb";
                       case AudioDeviceInfo.TYPE_HDMI: return "hdmi";
@@ -204,10 +211,10 @@ jobs:
                           o.put("id", d.getId());
                           o.put("name", labelFor(d));
                           o.put("type", kind);
-                          boolean active = d.getId() == activeId
-                              || (activeId < 0 && kind.equals("bluetooth") && am.isBluetoothA2dpOn())
-                              || (activeId < 0 && kind.equals("wired") && am.isWiredHeadsetOn())
-                              || (activeId < 0 && kind.equals("speaker") && !am.isBluetoothA2dpOn() && !am.isWiredHeadsetOn());
+                          boolean active = (d.getId() == activeId && !kind.equals("earpiece") && !kind.equals("speaker"))
+                              || (kind.equals("bluetooth") && am.isBluetoothA2dpOn())
+                              || (kind.equals("wired") && am.isWiredHeadsetOn())
+                              || (kind.equals("speaker") && !am.isBluetoothA2dpOn() && !am.isWiredHeadsetOn());
                           o.put("active", active);
                           outs.put(o);
                       }
@@ -226,32 +233,19 @@ jobs:
                           if (d.getId() == id) { target = d; break; }
                       }
                       if (target == null) { call.reject("That output is no longer connected"); return; }
-                      boolean ok = false;
-                      if (Build.VERSION.SDK_INT >= 31) {
-                          ok = am.setCommunicationDevice(target);
-                      }
-                      if (!ok) {
-                          int type = target.getType();
-                          if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-                              if (am.isBluetoothScoOn()) am.stopBluetoothSco();
-                              am.setBluetoothScoOn(false);
-                              am.setSpeakerphoneOn(true);
-                              ok = true;
-                          } else if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                                  || type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
-                              am.setSpeakerphoneOn(false);
-                              am.startBluetoothSco();
-                              am.setBluetoothScoOn(true);
-                              ok = true;
-                          }
-                      }
+                      // Media routing: preferred device on the player, never SCO/call routing.
+                      try { if (am.isBluetoothScoOn()) am.stopBluetoothSco(); am.setBluetoothScoOn(false); am.setSpeakerphoneOn(false);
+                            if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); } catch (Exception ignored) {}
+                      Intent i = new Intent(getContext(), PlaybackService.class)
+                              .setAction(PlaybackService.ACTION_OUTPUT)
+                              .putExtra("deviceId", id);
+                      try { getContext().startService(i); } catch (Exception ignored) {}
                       JSObject ret = new JSObject();
-                      ret.put("ok", ok);
+                      ret.put("ok", true);
                       ret.put("name", labelFor(target));
                       call.resolve(ret);
                   } catch (Exception e) { call.reject("Switch failed: " + e.getMessage()); }
               }
-
               @Override
               public void load() {
                   PlaybackService.listener = new PlaybackService.Listener() {
@@ -276,10 +270,15 @@ jobs:
                   else getContext().startService(i);
               }
               private void maybeRequestNotifications() {
-                  if (Build.VERSION.SDK_INT >= 33
-                          && getPermissionState("notifications") != PermissionState.GRANTED) {
-                      requestPermissionForAlias("notifications", null, "notifCallback");
-                  }
+                  // Never pass a null PluginCall to Capacitor permission APIs:
+                  // that can throw before playback starts. Ask via ActivityCompat.
+                  try {
+                      if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
+                              && getPermissionState("notifications") != PermissionState.GRANTED) {
+                          androidx.core.app.ActivityCompat.requestPermissions(getActivity(),
+                                  new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 7102);
+                      }
+                  } catch (Exception ignored) {}
               }
               @PermissionCallback
               private void notifCallback(PluginCall call) { /* playback continues either way */ }
@@ -293,7 +292,8 @@ jobs:
                           .putExtra("repeat", call.getString("repeat", "off"))
                           .putExtra("volume", call.getFloat("volume", 0.7f))
                           .putExtra("autoplay", call.getBoolean("autoplay", true))
-                          .putExtra("positionMs", (long) (call.getDouble("position", 0.0) * 1000));
+                          .putExtra("positionMs", (long) (call.getDouble("position", 0.0) * 1000))
+                          .putExtra("sleepEnd", call.getBoolean("sleepEnd", false));
                   startService(i);
                   call.resolve();
               }
@@ -311,8 +311,61 @@ jobs:
               }
               private void simpleAction(PluginCall call, String action) {
                   Intent i = new Intent(getContext(), PlaybackService.class).setAction(action);
-                  // startService (not foreground) for control actions on a running service
-                  getContext().startService(i);
+                  try { getContext().startService(i); } catch (Exception ignored) {}
+                  call.resolve();
+              }
+              @PluginMethod
+              public void setEqualizer(PluginCall call) {
+                  Intent i = new Intent(getContext(), PlaybackService.class)
+                          .setAction(PlaybackService.ACTION_EQ)
+                          .putExtra("on", call.getBoolean("on", true))
+                          .putExtra("gains", call.getString("gains", "0,0,0,0,0,0,0,0"))
+                          .putExtra("bass", call.getInt("bass", 0))
+                          .putExtra("virt", call.getInt("virt", 0));
+                  try { getContext().startService(i); } catch (Exception ignored) {}
+                  call.resolve();
+              }
+              @PluginMethod
+              public void shareSong(PluginCall call) {
+                  try {
+                      String uri = call.getString("uri", "");
+                      Intent send = new Intent(Intent.ACTION_SEND);
+                      send.setType("audio/*");
+                      send.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+                      if (uri != null && !uri.isEmpty()) {
+                          send.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                          send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      }
+                      getContext().startActivity(Intent.createChooser(send, "Share song").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                      call.resolve();
+                  } catch (Exception e) { call.reject("Share failed: " + e.getMessage()); }
+              }
+              private PluginCall voiceCall;
+              @PluginMethod
+              public void voiceSearch(PluginCall call) {
+                  try {
+                      Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                      i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                      voiceCall = call;
+                      startActivityForResult(call, i, "voiceResult");
+                  } catch (Exception e) { call.reject("Voice search is not available on this phone"); }
+              }
+              @com.getcapacitor.annotation.ActivityCallback
+              private void voiceResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+                  try {
+                      ArrayList<String> texts = result.getData() != null
+                          ? result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+                      JSObject o = new JSObject();
+                      o.put("text", texts != null && !texts.isEmpty() ? texts.get(0) : "");
+                      call.resolve(o);
+                  } catch (Exception e) { call.reject("Could not hear anything"); }
+              }
+              @PluginMethod
+              public void setSleepEnd(PluginCall call) {
+                  Intent i = new Intent(getContext(), PlaybackService.class)
+                          .setAction(PlaybackService.ACTION_SLEEP_END)
+                          .putExtra("sleepEnd", call.getBoolean("sleepEnd", false));
+                  try { getContext().startService(i); } catch (Exception ignored) {}
                   call.resolve();
               }
               @PluginMethod public void pausePlayback(PluginCall call) { simpleAction(call, PlaybackService.ACTION_PAUSE); }
@@ -382,6 +435,9 @@ jobs:
           import android.media.MediaPlayer;
           import android.media.session.MediaSession;
           import android.media.session.PlaybackState;
+          import android.media.audiofx.BassBoost;
+          import android.media.audiofx.Equalizer;
+          import android.media.audiofx.Virtualizer;
           import android.net.Uri;
           import android.os.Build;
           import android.os.IBinder;
@@ -407,6 +463,9 @@ jobs:
               public static final String ACTION_VOLUME = "com.techiebee.beemusic.VOLUME";
               public static final String ACTION_STOP = "com.techiebee.beemusic.STOP";
           public static final String ACTION_UPDATE = "com.techiebee.beemusic.UPDATE";
+              public static final String ACTION_EQ = "com.techiebee.beemusic.EQ";
+              public static final String ACTION_SLEEP_END = "com.techiebee.beemusic.SLEEP_END";
+              public static final String ACTION_OUTPUT = "com.techiebee.beemusic.OUTPUT";
               private static final String CHANNEL = "lovebee-playback";
               private static final int NOTIF_ID = 7101;
 
@@ -440,6 +499,10 @@ jobs:
               private AudioManager audioManager;
               private AudioFocusRequest focusRequest;
               private String webTitle = "", webArtist = "";
+              private Equalizer equalizer; private BassBoost bassBoost; private Virtualizer virtualizer;
+              private boolean sleepEnd = false;
+              private int preferredDeviceId = -1;
+              private boolean eqOn = true; private String eqGains = "0,0,0,0,0,0,0,0"; private int eqBass = 0, eqVirt = 0;
 
               @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -468,13 +531,20 @@ jobs:
 
               @Override public int onStartCommand(Intent intent, int flags, int startId) {
                   if (intent == null || intent.getAction() == null) return START_STICKY;
+                  String act = intent.getAction();
+                  if (!ACTION_PLAY_QUEUE.equals(act) && !ACTION_WEB.equals(act) && !running && queue.isEmpty()
+                          && !ACTION_EQ.equals(act) && !ACTION_OUTPUT.equals(act) && !ACTION_SLEEP_END.equals(act)) {
+                      stopSelf(startId); return START_NOT_STICKY;
+                  }
                   switch (intent.getAction()) {
             case ACTION_PLAY_QUEUE: {
+                try { if (Build.VERSION.SDK_INT >= 31 && audioManager != null) audioManager.clearCommunicationDevice(); } catch (Exception ignored) {}
                 parseQueue(intent.getStringExtra("queue"));
                 index = intent.getIntExtra("index", 0);
                 repeat = intent.getStringExtra("repeat") != null ? intent.getStringExtra("repeat") : "off";
                 volume = intent.getFloatExtra("volume", 0.7f);
                 webMode = false;
+                sleepEnd = intent.getBooleanExtra("sleepEnd", false);
                 running = true;
                 startForegroundCompat(buildNotification());
                 if (intent.getBooleanExtra("autoplay", true)) playCurrent(intent.getLongExtra("positionMs", 0));
@@ -489,7 +559,8 @@ jobs:
                 currentId = intent.getStringExtra("id") != null ? intent.getStringExtra("id") : "";
                 playing = intent.getBooleanExtra("playing", true);
                 releasePlayer();
-                if (playing) { acquireWake(); startForegroundCompat(buildNotification()); }
+                startForegroundCompat(buildNotification());
+                if (playing) { acquireWake(); }
                 else stopAll();
                 break;
             }
@@ -503,6 +574,15 @@ jobs:
                 if (player != null) player.setVolume(volume, volume);
                 break;
             case ACTION_STOP: stopAll(); break;
+            case ACTION_OUTPUT:
+                preferredDeviceId = intent.getIntExtra("deviceId", -1);
+                applyPreferredDevice(); break;
+            case ACTION_SLEEP_END: sleepEnd = intent.getBooleanExtra("sleepEnd", false); break;
+            case ACTION_EQ:
+                eqOn = intent.getBooleanExtra("on", true);
+                eqGains = intent.getStringExtra("gains") != null ? intent.getStringExtra("gains") : eqGains;
+                eqBass = intent.getIntExtra("bass", 0); eqVirt = intent.getIntExtra("virt", 0);
+                applyEq(); break;
                       case ACTION_UPDATE: {
                           String cur = currentId;
                           parseQueue(intent.getStringExtra("queue"));
@@ -572,6 +652,7 @@ jobs:
             player.setDataSource(this, Uri.parse(it.uri));
             player.setVolume(volume, volume);
             player.setOnPreparedListener(mp -> {
+                applyPreferredDevice(); applyEq();
                 if (positionMs > 0) mp.seekTo((int) positionMs);
                 mp.start();
                 playing = true;
@@ -581,15 +662,44 @@ jobs:
                 updateState("play");
             });
             player.setOnCompletionListener(mp -> onEnded());
-            player.setOnErrorListener((mp, what, extra) -> { updateState("error"); next(); return true; });
+            player.setOnErrorListener((mp, what, extra) -> { android.util.Log.e("LoveBee", "MediaPlayer error what=" + what + " extra=" + extra); playing = false; updateState("error"); stopAll(); return true; });
             player.prepareAsync();
-            playing = true;
             refreshNotification();
                   } catch (Exception e) {
-            updateState("error");
+            playing = false; updateState("error"); stopAll();
                   }
               }
 
+              private void applyPreferredDevice() {
+                  if (player == null || preferredDeviceId < 0) return;
+                  try {
+                      AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                      for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                          if (d.getId() == preferredDeviceId) { player.setPreferredDevice(d); break; }
+                      }
+                  } catch (Exception ignored) {}
+              }
+              private void applyEq() {
+                  if (player == null) return;
+                  try {
+                      int session = player.getAudioSessionId();
+                      if (equalizer == null) { equalizer = new Equalizer(0, session); bassBoost = new BassBoost(0, session); virtualizer = new Virtualizer(0, session); }
+                      equalizer.setEnabled(eqOn); bassBoost.setEnabled(eqOn && eqBass > 0); virtualizer.setEnabled(eqOn && eqVirt > 0);
+                      if (eqOn) {
+                          String[] parts = eqGains.split(",");
+                          short bands = equalizer.getNumberOfBands();
+                          short[] range = equalizer.getBandLevelRange();
+                          for (short b = 0; b < bands; b++) {
+                              int idx = Math.min(parts.length - 1, (int) (b * parts.length / Math.max(1, bands)));
+                              float db = 0; try { db = Float.parseFloat(parts[idx]); } catch (Exception ignored) {}
+                              short level = (short) Math.max(range[0], Math.min(range[1], db * 100));
+                              equalizer.setBandLevel(b, level);
+                          }
+                          bassBoost.setStrength((short) (eqBass * 10));
+                          virtualizer.setStrength((short) (eqVirt * 10));
+                      }
+                  } catch (Exception ignored) {}
+              }
               private int findPlayable(int from) {
                   for (int i = from; i < queue.size(); i++) if (!queue.get(i).uri.isEmpty()) return i;
                   if ("all".equals(repeat)) for (int i = 0; i < Math.min(from, queue.size()); i++) if (!queue.get(i).uri.isEmpty()) return i;
@@ -597,6 +707,7 @@ jobs:
               }
 
               private void onEnded() {
+                  if (sleepEnd) { sleepEnd = false; playing = false; lastPosition = 0; updateState("ended"); stopAll(); return; }
                   if ("one".equals(repeat)) { playCurrent(0); return; }
                   int n = index + 1;
                   if (n >= queue.size()) {
@@ -659,6 +770,8 @@ jobs:
                   stopSelf();
               }
               private void releasePlayer() {
+                  try { if (equalizer != null) equalizer.release(); if (bassBoost != null) bassBoost.release(); if (virtualizer != null) virtualizer.release(); } catch (Exception ignored) {}
+                  equalizer = null; bassBoost = null; virtualizer = null;
                   if (player != null) {
             try { player.stop(); } catch (Exception ignored) {}
             player.release();
@@ -676,6 +789,9 @@ jobs:
                     .setAudioAttributes(attrs)
                     .setOnAudioFocusChangeListener(change -> {
                         if (change == AudioManager.AUDIOFOCUS_LOSS && playing) pauseAndStop();
+                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null) { try { player.pause(); } catch (Exception ignored) {} }
+                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player != null) player.setVolume(volume * 0.3f, volume * 0.3f);
+                        else if (change == AudioManager.AUDIOFOCUS_GAIN && player != null) { player.setVolume(volume, volume); if (playing) try { player.start(); } catch (Exception ignored) {} }
                     }).build();
             audioManager.requestAudioFocus(focusRequest);
                   } else {
@@ -783,9 +899,9 @@ jobs:
                              "    public void onCreate(Bundle savedInstanceState) {\n"
                              "        registerPlugin(MediaLibraryPlugin.class);\n"
                              "        Window window = getWindow();\n"
-                             "        WindowCompat.setDecorFitsSystemWindows(window, false);\n"
-                             "        window.setStatusBarColor(Color.TRANSPARENT);\n"
-                             "        window.setNavigationBarColor(Color.TRANSPARENT);\n"
+                             "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
+                             "        window.setStatusBarColor(Color.parseColor("#F6F4EA"));\n"
+                             "        window.setNavigationBarColor(Color.parseColor("#F6F4EA"));\n"
                              "        super.onCreate(savedInstanceState);\n"
                              "    }\n"
                              "}", t, count=1)
@@ -798,7 +914,8 @@ jobs:
                    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
                    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n'
                    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
-                   '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n')
+                   '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
+                   '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n')
           if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in t:
               t = t.replace("<application", perms + "    <application", 1)
           if "PlaybackService" not in t:
