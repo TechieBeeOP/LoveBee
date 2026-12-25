@@ -88,7 +88,7 @@ function Toggle({
 
 // Isolated tick subscribers: progress/volume updates re-render only these
 // small sections, never the whole player (artwork, glass, actions).
-function ProgressSection({ songId, kind, lime, trackVariant, light }: { songId: string; kind: string; lime: boolean; trackVariant?: "gradient" | "thinWhite"; light?: boolean }) {
+function ProgressSection({ songId, kind, lime, trackVariant, light }: { songId: string; kind: string; lime: boolean; trackVariant?: "gradient" | "thinWhite" | "pill"; light?: boolean }) {
   const { time, duration } = useClock();
   const frac = duration > 0 ? time / duration : 0;
   return (
@@ -465,7 +465,7 @@ export function Player() {
         )}
       </div>
 
-      <div className={cn("relative text-center", (theme === "beige" || theme === "navy" || theme === "teal" || lime) && "-mt-2")}>
+      <div className={cn("relative text-center", (theme === "beige" || theme === "navy" || theme === "teal" || lime) && "-mt-5")}>
         <h1 className="truncate px-12 text-[24px] font-extrabold leading-tight tracking-tight">{song.title}</h1>
         {meta}
         <div className="absolute right-0 top-1">{heart}</div>
@@ -501,7 +501,7 @@ export function Player() {
         </>
       )}
 
-      {def.actions.length > 0 && <div className={cn("relative mt-2.5 grid grid-cols-4 gap-2", theme === "navy" && "mt-4", theme === "beige" && "mt-1.5")}>{def.actions.map(action)}</div>}
+      {def.actions.length > 0 && <div className={cn("relative mt-2.5 grid grid-cols-4 gap-2", theme === "navy" && "mt-6", theme === "beige" && "mt-0.5")}>{def.actions.map(action)}</div>}
 
       {def.extra === "upnext" && (
         <Link to="/queue" className="press glass relative mt-2 flex items-center gap-3 rounded-3xl p-3">
@@ -517,7 +517,7 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsCard" && (
-        <Link to="/lyrics" className="press glass relative mx-7 mt-3.5 flex items-center gap-2.5 rounded-3xl px-3 py-2">
+        <Link to="/lyrics" className="press glass relative mx-10 mt-5 flex items-center gap-2.5 rounded-3xl px-3 py-2">
           <span className="glass grid size-9 shrink-0 place-items-center rounded-2xl text-link">
             <Music className="size-4" />
           </span>
@@ -529,7 +529,7 @@ export function Player() {
         </Link>
       )}
       {def.extra === "lyricsPill" && (
-        <div className={cn("relative mt-2 flex justify-center", theme === "beige" && "mt-3.5", theme === "navy" && "mt-4")}>
+        <div className={cn("relative mt-2 flex justify-center", theme === "beige" && "mt-5", theme === "navy" && "mt-6")}>
           <Link to="/lyrics" className="press glass flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold">
             <Music className="size-3.5" /> Lyrics <ChevronRight className="size-3.5 text-link" />
           </Link>

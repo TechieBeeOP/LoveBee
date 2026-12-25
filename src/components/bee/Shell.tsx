@@ -202,7 +202,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
   return (
     <div data-theme={theme} className={cn("min-h-dvh bg-background text-foreground", dark && "dark", glass && "glass-on")}>
-      <div className="relative mx-auto flex h-dvh max-w-[430px] flex-col overflow-hidden bg-background shadow-2xl">
+      <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background">
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -left-20 -top-16 size-64 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-a), transparent)" }} />
           <div className="absolute -right-24 top-1/3 size-72 ambient-blob rounded-full" style={{ background: "radial-gradient(closest-side, var(--blob-b), transparent)" }} />
@@ -210,8 +210,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         {ready ? (
           <>
-            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "calc(max(env(safe-area-inset-top, 0px), 28px) + 0.75rem)" }}>{children}</main>
-            <div className="relative px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.5rem)" }}>
+            <main className="no-scrollbar relative flex-1 overflow-y-auto overscroll-contain px-4 pb-3 [scroll-behavior:auto] [-webkit-overflow-scrolling:touch]" style={{ paddingTop: "0.5rem" }}>{children}</main>
+            <div className="relative px-3" style={{ paddingBottom: "0.25rem" }}>
               {path !== "/player" && <MiniPlayer onPlayer={false} />}
               {!FULL.includes(path) && <BottomNav path={path} />}
             </div>
