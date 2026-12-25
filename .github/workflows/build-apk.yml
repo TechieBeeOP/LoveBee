@@ -428,11 +428,15 @@ jobs:
           import android.content.Intent;
           import android.content.Intent;
           import android.content.pm.ServiceInfo;
-          import android.media.AudioAttributes;
           import android.media.AudioFocusRequest;
           import android.media.AudioManager;
           import android.media.MediaMetadata;
-          import android.media.MediaPlayer;
+          import androidx.media3.common.AudioAttributes;
+          import androidx.media3.common.C;
+          import androidx.media3.common.MediaItem;
+          import androidx.media3.common.PlaybackException;
+          import androidx.media3.common.Player;
+          import androidx.media3.exoplayer.ExoPlayer;
           import android.media.session.MediaSession;
           import android.media.session.PlaybackState;
           import android.media.audiofx.BassBoost;
@@ -449,7 +453,7 @@ jobs:
           import java.util.ArrayList;
           import java.util.List;
 
-          /** Foreground media service: native MediaPlayer for content-URI songs so
+          /** Foreground media service: ExoPlayer (media3, incl. FLAC) for content-URI songs so
            *  playback survives the app being swiped from recents (WebView death).
            *  Web/blob songs use notification-only mode with controls bridged to JS. */
           public class PlaybackService extends Service {
@@ -493,7 +497,7 @@ jobs:
               private int index = 0;
               private String repeat = "off";
               private float volume = 0.7f;
-              private MediaPlayer player;
+              private ExoPlayer player;
               private MediaSession session;
               private PowerManager.WakeLock wakeLock;
               private AudioManager audioManager;
@@ -571,7 +575,7 @@ jobs:
             case ACTION_SEEK: seek(intent.getLongExtra("positionMs", 0)); break;
             case ACTION_VOLUME:
                 volume = intent.getFloatExtra("volume", volume);
-                if (player != null) player.setVolume(volume, volume);
+                if (player != null) player.setVolume(volume);
                 break;
             case ACTION_STOP: stopAll(); break;
             case ACTION_OUTPUT:
@@ -644,26 +648,47 @@ jobs:
                   try {
             releasePlayer();
             requestFocus();
-            player = new MediaPlayer();
-            player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            player.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            player.setDataSource(this, Uri.parse(it.uri));
-            player.setVolume(volume, volume);
-            player.setOnPreparedListener(mp -> {
-                applyPreferredDevice(); applyEq();
-                if (positionMs > 0) mp.seekTo((int) positionMs);
-                mp.start();
-                playing = true;
-                lastDuration = mp.getDuration() / 1000.0;
-                acquireWake();
-                refreshNotification();
-                updateState("play");
+            player = new ExoPlayer.Builder(this)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(C.USAGE_MEDIA)
+                            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+                    .setWakeMode(C.WAKE_MODE_LOCAL)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build();
+            final ExoPlayer exo = player;
+            exo.setVolume(volume);
+            exo.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int state) {
+                    if (exo != player) return;
+                    if (state == Player.STATE_READY) {
+                        applyPreferredDevice(); applyEq();
+                        long dur = exo.getDuration();
+                        if (dur > 0) lastDuration = dur / 1000.0;
+                        playing = exo.isPlaying();
+                        if (playing) acquireWake();
+                        refreshNotification();
+                        updateState(playing ? "play" : "loaded");
+                    } else if (state == Player.STATE_ENDED) {
+                        onEnded();
+                    }
+                }
+                @Override public void onIsPlayingChanged(boolean isPlaying) {
+                    if (exo != player) return;
+                    playing = isPlaying;
+                    if (isPlaying) acquireWake();
+                    updateState(isPlaying ? "play" : "pause");
+                }
+                @Override public void onPlayerError(PlaybackException error) {
+                    if (exo != player) return;
+                    android.util.Log.e("LoveBee", "ExoPlayer error " + error.getErrorCodeName(), error);
+                    playing = false; updateState("error"); stopAll();
+                }
             });
-            player.setOnCompletionListener(mp -> onEnded());
-            player.setOnErrorListener((mp, what, extra) -> { android.util.Log.e("LoveBee", "MediaPlayer error what=" + what + " extra=" + extra); playing = false; updateState("error"); stopAll(); return true; });
-            player.prepareAsync();
+            exo.setMediaItem(MediaItem.fromUri(Uri.parse(it.uri)));
+            if (positionMs > 0) exo.seekTo(positionMs);
+            exo.prepare();
+            exo.play();
+            playing = true;
             refreshNotification();
                   } catch (Exception e) {
             playing = false; updateState("error"); stopAll();
@@ -675,7 +700,7 @@ jobs:
                   try {
                       AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                       for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                          if (d.getId() == preferredDeviceId) { player.setPreferredDevice(d); break; }
+                          if (d.getId() == preferredDeviceId) { player.setPreferredAudioDevice(d); break; }
                       }
                   } catch (Exception ignored) {}
               }
@@ -736,7 +761,7 @@ jobs:
                   if (webMode) { if (listener != null) listener.onControl("play"); return; }
                   if (player != null) {
             requestFocus();
-            player.start();
+            player.play();
             playing = true;
             acquireWake();
             startForegroundCompat(buildNotification());
@@ -758,7 +783,7 @@ jobs:
               }
               private void seek(long ms) {
                   lastPosition = ms / 1000.0;
-                  if (player != null) { player.seekTo((int) ms); updateState("seek"); }
+                  if (player != null) { player.seekTo(ms); updateState("seek"); }
               }
               private void stopAll() {
                   playing = false;
@@ -781,17 +806,17 @@ jobs:
 
               private void requestFocus() {
                   if (audioManager == null) return;
-                  AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+                  android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build();
                   if (Build.VERSION.SDK_INT >= 26) {
             focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
                     .setOnAudioFocusChangeListener(change -> {
                         if (change == AudioManager.AUDIOFOCUS_LOSS && playing) pauseAndStop();
                         else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT && player != null) { try { player.pause(); } catch (Exception ignored) {} }
-                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player != null) player.setVolume(volume * 0.3f, volume * 0.3f);
-                        else if (change == AudioManager.AUDIOFOCUS_GAIN && player != null) { player.setVolume(volume, volume); if (playing) try { player.start(); } catch (Exception ignored) {} }
+                        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && player != null) player.setVolume(volume * 0.3f);
+                        else if (change == AudioManager.AUDIOFOCUS_GAIN && player != null) { player.setVolume(volume); if (playing) try { player.play(); } catch (Exception ignored) {} }
                     }).build();
             audioManager.requestAudioFocus(focusRequest);
                   } else {
@@ -888,24 +913,29 @@ jobs:
           (pkg / "PlaybackService.java").write_text(service.strip() + "\n")
 
           main = pkg / "MainActivity.java"
-          if main.exists():
-              t = main.read_text()
-              if "MediaLibraryPlugin" not in t:
-                  t = t.replace("import com.getcapacitor.BridgeActivity;",
-                                "import com.getcapacitor.BridgeActivity;\nimport android.os.Bundle;\nimport android.graphics.Color;\nimport android.view.Window;\nimport androidx.core.view.WindowCompat;")
-                  t = re.sub(r"public class MainActivity extends BridgeActivity \{[^}]*\}",
-                             "public class MainActivity extends BridgeActivity {\n"
-                             "    @Override\n"
-                             "    public void onCreate(Bundle savedInstanceState) {\n"
-                             "        registerPlugin(MediaLibraryPlugin.class);\n"
-                             "        Window window = getWindow();\n"
-                             "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
-                             "        window.setStatusBarColor(Color.rgb(246,244,234));\n"
-                             "        window.setNavigationBarColor(Color.rgb(246,244,234));\n"
-                             "        super.onCreate(savedInstanceState);\n"
-                             "    }\n"
-                             "}", t, count=1)
-                  main.write_text(t)
+          main.write_text(
+              "package com.techiebee.beemusic;\n\n"
+              "import android.graphics.Color;\n"
+              "import android.os.Bundle;\n"
+              "import android.view.Window;\n"
+              "import androidx.core.view.WindowCompat;\n"
+              "import androidx.core.view.WindowInsetsControllerCompat;\n"
+              "import com.getcapacitor.BridgeActivity;\n\n"
+              "public class MainActivity extends BridgeActivity {\n"
+              "    @Override\n"
+              "    public void onCreate(Bundle savedInstanceState) {\n"
+              "        registerPlugin(MediaLibraryPlugin.class);\n"
+              "        super.onCreate(savedInstanceState);\n"
+              "        Window window = getWindow();\n"
+              "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
+              "        window.setStatusBarColor(Color.rgb(246, 244, 234));\n"
+              "        window.setNavigationBarColor(Color.rgb(246, 244, 234));\n"
+              "        WindowInsetsControllerCompat controller =\n"
+              "                WindowCompat.getInsetsController(window, window.getDecorView());\n"
+              "        controller.setAppearanceLightStatusBars(true);\n"
+              "        controller.setAppearanceLightNavigationBars(true);\n"
+              "    }\n"
+              "}\n")
 
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           t = manifest.read_text()
@@ -923,18 +953,25 @@ jobs:
                      ' android:foregroundServiceType="mediaPlayback" />\n')
               t = t.replace("</application>", svc + "    </application>", 1)
           manifest.write_text(t)
+          gradle = pathlib.Path("android/app/build.gradle")
+          gt = gradle.read_text()
+          if "media3-exoplayer" not in gt:
+              gt = gt.replace("dependencies {", "dependencies {\n    implementation 'androidx.media3:media3-exoplayer:1.8.0'", 1)
+              gradle.write_text(gt)
           for themes in pathlib.Path("android/app/src/main/res").glob("values*/*.xml"):
               tt = themes.read_text()
               if "</style>" not in tt:
                   continue
-              for item in ('<item name="android:statusBarColor">@android:color/transparent</item>',
-                           '<item name="android:navigationBarColor">@android:color/transparent</item>',
+              tt = tt.replace("@android:color/transparent", "#F6F4EA")
+              for item in ('<item name="android:statusBarColor">#F6F4EA</item>',
+                           '<item name="android:navigationBarColor">#F6F4EA</item>',
                            '<item name="android:windowLightStatusBar">true</item>',
-                           '<item name="android:windowLightNavigationBar">true</item>'):
+                           '<item name="android:windowLightNavigationBar">true</item>',
+                           '<item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>'):
                   if item.split('"')[1] not in tt:
                       tt = tt.replace("</style>", "        " + item + "\n    </style>")
               themes.write_text(tt)
-          print("Native plugin, MainActivity, Manifest and edge-to-edge themes patched")
+          print("Native plugin (ExoPlayer), MainActivity, Manifest and solid-bar themes patched")
           PY
       - name: App icon from logo.jpg
         run: |
