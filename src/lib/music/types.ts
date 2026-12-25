@@ -11,6 +11,7 @@ export type Song = {
   folder: string;
   coverUrl?: string;
   uri?: string;
+  path?: string;
 };
 export type Playlist = { id: string; name: string; songIds: string[]; createdAt: number };
 export type Repeat = "off" | "all" | "one";

@@ -6,7 +6,7 @@ import { dbAll, dbAudio, dbDelete, dbDrop, dbPut, type MetaRec } from "./db";
 import { nextIndex, shuffleKeepFirst } from "./logic";
 import { SAMPLES, SAMPLE_LYRICS, sampleBlob } from "./samples";
 import type { EqState, Playlist, Repeat, Song, SortState, ThemeId } from "./types";
-import { applySystemBars, isNative, nativeNext, nativePause, nativePlayQueue, nativePlaybackState, nativePrev, nativeSeek, nativeSleepEnd, nativeStop, nativeEqualizer, nativeUpdateQueue, nativeUrl, nativeVolume, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
+import { applySystemBars, isNative, nativeNext, nativePause, nativePrev, nativeSeek, nativeSleepEnd, nativeStop, nativeEqualizer, nativeUpdateQueue, nativeUrl, nativeVolume, fileUrl, resolveNativePath, nativeWebPlayback, onPlaybackEvent, scanNativeSongs, type PlaybackState } from "./native";
 
 export const EQ_BANDS = [60, 150, 400, 1000, 2400, 6000, 12000, 16000];
 export const EQ_LABELS = ["60Hz", "150Hz", "400Hz", "1kHz", "2.4kHz", "6kHz", "12kHz", "16kHz"];
@@ -204,13 +204,12 @@ let bassNode: BiquadFilterNode | null = null;
 let wet: GainNode | null = null;
 const urls = new Map<string, string>();
 let loadToken = 0;
-/* Native background engine: content-URI songs play in the Android
-   foreground service (survives recents swipe / WebView death); blob and
-   sample songs stay on HTMLAudio with a notification-only service. */
+/* Playback engine: WebView HTMLAudio is PRIMARY for every song (device
+   files via _capacitor_file_ URLs from real paths). The native foreground
+   service only mirrors notification/background state. nativeActive is kept
+   false; the old native-primary path never produced sound on device. */
 let nativeActive = false;
-let nativePoll: ReturnType<typeof setInterval> | null = null;
 let pendingNativeSeek = 0;
-let nativeFailedFor = "";
 function queuePayload() {
   return get().queue.map((id) => {
     const s = findSong(id);
@@ -226,20 +225,13 @@ function syncNativeState(st: PlaybackState) {
   set({ isPlaying: st.playing });
   useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || useClock.getState().duration || 0 });
 }
-function startNativePoll() {
-  if (nativePoll) return;
-  nativePoll = setInterval(() => {
-    if (!nativeActive) return;
-    void nativePlaybackState().then((st) => { if (st) syncNativeState(st); });
-  }, 500);
-}
 let nativeEventsBound = false;
 function bindNativeEvents() {
   if (nativeEventsBound || !isNative()) return;
   nativeEventsBound = true;
   onPlaybackEvent<PlaybackState>("playbackState", (st) => {
     if (!nativeActive) return;
-    if (st.event === "error") { nativeActive = false; nativeFailedFor = get().currentId ?? ""; set({ isPlaying: false }); toast.error("Native playback failed, trying again in app."); const id = get().currentId; if (id) void load(id, true); return; }
+    if (st.event === "error") { nativeActive = false; set({ isPlaying: false }); toast.error("Native playback failed, trying again in app."); const id = get().currentId; if (id) void load(id, true); return; }
     syncNativeState(st);
   });
   onPlaybackEvent<{ action: string }>("playbackControl", ({ action }) => {
@@ -281,11 +273,15 @@ function el(): HTMLAudioElement {
   a.addEventListener("pause", () => {
     set({ isPlaying: false });
     savePosition();
-    if (!nativeActive && isNative()) void nativeStop();
+    if (isNative() && !a.ended) {
+      const s = findSong(get().currentId);
+      if (s) void nativeWebPlayback(s.id, s.title, s.artist, false);
+    }
   });
   a.addEventListener("ended", onEnded);
   a.addEventListener("error", () => {
-    if (a.getAttribute("src")) toast.error("This song could not be played.");
+    const src = a.getAttribute("src");
+    if (src) toast.error(`Playback error: media ${a.error?.code ?? "?"} (${src.split(":")[0]} source, readyState ${a.readyState})`);
   });
   audio = a;
   return a;
@@ -293,6 +289,10 @@ function el(): HTMLAudioElement {
 
 function graph() {
   if (ctx) return;
+  const { eq } = get();
+  // Flat EQ must not route through WebAudio: a suspended AudioContext or a
+  // CORS-tainted MediaElementSource would silence otherwise fine playback.
+  if (!eq.on || (eq.gains.every((g) => !g) && !eq.bass && !eq.virt)) return;
   try {
     const c = new AudioContext();
     let node: AudioNode = c.createMediaElementSource(el());
@@ -348,7 +348,13 @@ async function urlFor(id: string): Promise<string | null> {
   if (hit) return hit;
   const song = findSong(id);
   if (!song) return null;
-  if (song.uri) { const u = nativeUrl(song.uri); urls.set(id, u); return u; }
+  if (song.path) { const u = fileUrl(song.path); urls.set(id, u); return u; }
+  if (song.uri) {
+    const path = await resolveNativePath(song.uri);
+    const u = path ? fileUrl(path) : nativeUrl(song.uri);
+    urls.set(id, u);
+    return u;
+  }
   const blob = song.sample ? sampleBlob(id) : await dbAudio(id);
   if (!blob) return null;
   const u = URL.createObjectURL(blob);
@@ -371,23 +377,42 @@ function countPlay(id: string) {
   });
 }
 
+let debugToastShown = false;
 async function playEl() {
   graph();
   if (ctx?.state === "suspended") await ctx.resume().catch(() => undefined);
+  const a = el();
+  if (!debugToastShown && isNative()) {
+    debugToastShown = true;
+    const src = a.getAttribute("src") ?? "";
+    toast(`Engine: WebView (${src.includes("_capacitor_file_") ? "file" : src.split(":")[0] || "none"} source)`);
+  }
   try {
-    await el().play();
+    await a.play();
   } catch (e) {
     if (e instanceof Error && e.name !== "AbortError") {
-      const mediaErr = el().error;
-      toast.error(`This song could not be played (${e.name}${mediaErr ? `, media ${mediaErr.code}` : ""}).`);
+      const mediaErr = a.error;
+      set({ isPlaying: false });
+      toast.error(`Playback failed: ${e.name}${mediaErr ? `, media ${mediaErr.code}` : ""}, readyState ${a.readyState}, networkState ${a.networkState}`);
     }
+    return;
   }
+  // Stuck-at-0:00 detector: surface exact state instead of silent failure.
+  const token = loadToken;
+  const startAt = a.currentTime;
+  setTimeout(() => {
+    if (token !== loadToken || a.paused || !get().isPlaying) return;
+    if (a.currentTime <= startAt + 0.3) {
+      toast.error(`Playback stuck at ${a.currentTime.toFixed(1)}s (readyState ${a.readyState}, networkState ${a.networkState}${a.error ? `, media ${a.error.code}` : ""})`);
+    }
+  }, 3000);
 }
 
 async function load(id: string, autoplay: boolean) {
   const token = ++loadToken;
   const a = el();
   savePosition();
+  nativeActive = false;
   set({ currentId: id, lastSongId: id });
   useClock.setState({ time: 0, duration: findSong(id)?.duration ?? 0 });
   const url = await urlFor(id);
@@ -396,55 +421,8 @@ async function load(id: string, autoplay: boolean) {
     toast.error("This song's file is missing from the library.");
     return;
   }
-  const song = findSong(id);
-  if (isNative() && song?.uri && nativeFailedFor !== id) {
-    nativeActive = true;
-    bindNativeEvents();
-    a.pause();
-    a.removeAttribute("src");
-    updateMediaSession();
-    if (autoplay) countPlay(id);
-    const pos = pendingNativeSeek;
-    pendingNativeSeek = 0;
-    void nativeEqualizer(get().eq.on, get().eq.gains, get().eq.bass, get().eq.virt);
-    const started = await nativePlayQueue(queuePayload(), get().qi, get().repeat, get().volume, autoplay, pos, get().sleepEnd);
-    set({ isPlaying: autoplay });
-    startNativePoll();
-    if (autoplay) {
-      // Verify native playback by POSITION ADVANCING over two samples.
-      // A stuck engine can report playing=true at 0:00 forever (seen with
-      // FLAC on some devices) — that must fall back to WebView playback.
-      const fallbackToWeb = async () => {
-        if (token !== loadToken || !nativeActive || get().currentId !== id) return;
-        nativeActive = false;
-        nativeFailedFor = id;
-        void nativeStop();
-        const u = await urlFor(id);
-        if (!u || get().currentId !== id || !get().isPlaying) return;
-        a.src = u;
-        a.load();
-        if (pos > 0) { try { a.currentTime = pos; } catch { /* seek after metadata */ } }
-        await playEl();
-      };
-      setTimeout(() => {
-        if (token !== loadToken || !nativeActive || get().currentId !== id) return;
-        void nativePlaybackState().then((st1) => {
-          if (!started || !st1?.running || st1.id !== id) { void fallbackToWeb(); return; }
-          const p1 = st1.position;
-          setTimeout(() => {
-            if (token !== loadToken || !nativeActive || get().currentId !== id) return;
-            void nativePlaybackState().then((st2) => {
-              const advancing = !!st2?.running && st2.id === id && st2.playing && st2.position > p1 + 0.3;
-              if (!advancing && get().isPlaying) void fallbackToWeb();
-            });
-          }, 1200);
-        });
-      }, 1500);
-    }
-    return;
-  }
-  nativeActive = false;
   a.src = url;
+  a.load();
   updateMediaSession();
   if (autoplay) {
     countPlay(id);
@@ -893,12 +871,7 @@ export async function initBee() {
   set({ userSongs, queue: ids, baseQueue: ids, qi, currentId, ready: true });
   useClock.setState({ duration: findSong(currentId)?.duration ?? 0 });
   bindNativeEvents();
-  const st = await nativePlaybackState();
-  if (st?.running && st.id && ids.includes(st.id) && !st.webMode) {
-    nativeActive = true;
-    set({ queue: ids, baseQueue: ids, qi: Math.max(0, ids.indexOf(st.id)), currentId: st.id, isPlaying: st.playing });
-    useClock.setState({ time: st.position, duration: st.duration || findSong(st.id)?.duration || 0 });
-    startNativePoll();
-  }
+  // WebView is the only engine; ignore any stale native-service state.
+  void nativeStop();
   setInterval(() => { if (get().sleepEndsAt) tickSleep(); }, 1000);
 }

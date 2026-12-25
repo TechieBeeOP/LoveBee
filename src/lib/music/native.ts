@@ -5,11 +5,12 @@ import type { Song } from "./types";
 
 type NativeSong = {
   id: string; title: string; artist: string; album: string; genre: string;
-  duration: number; addedAt: number; folder: string; uri: string; coverUri?: string;
+  duration: number; addedAt: number; folder: string; uri: string; path?: string; coverUri?: string;
 };
 export type AudioOutput = { id: number; name: string; type: string; active: boolean };
 interface MediaLibraryPlugin {
   scan(): Promise<{ songs: NativeSong[] }>;
+  resolvePath(opts: { uri: string }): Promise<{ path: string }>;
   getAudioOutputs(): Promise<{ outputs: AudioOutput[] }>;
   setAudioOutput(opts: { id: number }): Promise<{ ok: boolean; name: string }>;
 }
@@ -32,12 +33,31 @@ export async function scanNativeSongs(): Promise<Song[]> {
     art: Math.abs([...s.title].reduce((a, c) => a + c.charCodeAt(0), 0)) % 6,
     folder: s.folder || "Device Music",
     uri: s.uri,
+    ...(s.path ? { path: s.path } : {}),
     ...(s.coverUri ? { coverUrl: Capacitor.convertFileSrc(s.coverUri) } : {}),
   }));
 }
 
 export function nativeUrl(uri: string): string {
   return Capacitor.convertFileSrc(uri);
+}
+
+/** Real file path -> WebView-playable URL. convertFileSrc only rewrites
+ *  file:// paths to http://localhost/_capacitor_file_/...; a raw
+ *  content:// URI passed to <audio> does not load in Android WebView. */
+export function fileUrl(path: string): string {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return Capacitor.convertFileSrc(`file://${encoded}`);
+}
+
+/** Resolve a content:// URI to a readable file path (DATA column, or a
+ *  cache copy made natively when DATA is unavailable/unreadable). */
+export async function resolveNativePath(uri: string): Promise<string | null> {
+  if (!isNative()) return null;
+  try {
+    const r = await MediaLibrary.resolvePath({ uri });
+    return r.path || null;
+  } catch { return null; }
 }
 
 /** Returns a cleanup function. Handler decides: close sheet / go back / exit. */
